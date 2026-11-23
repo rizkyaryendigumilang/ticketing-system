@@ -32,7 +32,7 @@ export function CustomerProfileCard({
   const handleCopyKey = () => {
     navigator.clipboard.writeText(compositeKey);
     setCopiedKey(true);
-    toast.success(`Composite ID disalin: ${compositeKey}`);
+    toast.success(`ID Komposit disalin: ${compositeKey}`);
     setTimeout(() => setCopiedKey(false), 2000);
   };
 
@@ -67,13 +67,13 @@ export function CustomerProfileCard({
           <div className="flex items-center justify-between gap-2">
             <dt className="inline-flex items-center gap-1.5 text-ink-muted">
               <KeyRound className="h-3.5 w-3.5 text-ink-muted" />
-              Composite ID
+              ID Komposit
             </dt>
             <dd>
               <button
                 type="button"
                 onClick={handleCopyKey}
-                title="Klik untuk salin Composite ID"
+                title="Klik untuk menyalin ID Komposit"
                 className="group inline-flex items-center gap-1 rounded bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink transition-colors hover:bg-line-strong/40"
               >
                 <span>{compositeKey}</span>
@@ -89,7 +89,7 @@ export function CustomerProfileCard({
           <div className="flex items-center justify-between gap-2">
             <dt className="inline-flex items-center gap-1.5 text-ink-muted">
               <Shield className="h-3.5 w-3.5 text-ink-muted" />
-              Role Aplikasi
+              Peran di Aplikasi
             </dt>
             <dd className="font-medium text-ink text-right">{role}</dd>
           </div>

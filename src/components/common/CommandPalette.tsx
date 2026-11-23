@@ -119,7 +119,7 @@ export function CommandPalette({ open, onClose }: Props) {
         id: 'nav-contacts',
         category: 'Navigasi',
         title: t('nav.contacts') || 'Kontak Pelapor',
-        subtitle: 'Daftar pengguna ekosistem dan composite key (Pengaturan)',
+        subtitle: 'Daftar pelapor ekosistem dan ID komposit (Pengaturan)',
         icon: Users,
         action: () => {
           navigate('/admin/settings?tab=contacts');

@@ -108,7 +108,7 @@ export function ContactsTab() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari nama, externalUid, composite key, role..."
+            placeholder="Cari nama, UID eksternal, ID komposit, peran..."
             className="w-full rounded-lg border border-line bg-panel py-1.5 pl-9 pr-3 text-xs text-ink placeholder:text-ink-faint focus:border-ink focus:outline-none transition-colors"
           />
         </div>

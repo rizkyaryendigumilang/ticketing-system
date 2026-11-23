@@ -12,13 +12,13 @@ const FAQS: FaqItem[] = [
     category: 'Integrasi & SSO',
     question: 'Bagaimana cara kerja mekanisme peralihan 1-klik (SSO Handoff)?',
     answer:
-      'Aplikasi ekosistem menyertakan tombol bantuan yang mengarahkan pengguna ke `/handoff?app={slug}&uid={uid}&name={name}&role={role}&from_url={url}`. Sistem memverifikasi kredensial serta tanda tangan HMAC-SHA256 (jika diaktifkan), lalu melakukan JIT Provisioning (pembuatan sesi instan) sehingga pelapor tidak perlu login ulang.',
+      'Aplikasi ekosistem menyertakan tombol bantuan yang mengarahkan pengguna ke `/handoff?app={slug}&uid={uid}&name={name}&role={role}&from_url={url}`. Sistem memverifikasi kredensial serta tanda tangan HMAC-SHA256 (jika diaktifkan), lalu melakukan JIT Provisioning (pembuatan sesi instan) sehingga pelapor tidak perlu autentikasi ulang.',
   },
   {
     category: 'Integrasi & SSO',
-    question: 'Mengapa identitas pengguna menggunakan Kunci Komposit (Composite Key)?',
+    question: 'Mengapa identitas pelapor menggunakan ID Komposit (Kunci Komposit)?',
     answer:
-      'Format `{appId}:{externalUid}` (misal `snackloop:admin` vs `wedding:admin`) memastikan akun dengan username serupa di dua aplikasi berbeda tidak akan saling menimpa atau mengakses tiket aplikasi lain.',
+      'Format `{appId}:{externalUid}` (misal `snackloop:admin` vs `wedding:admin`) memastikan akun dengan nama pengguna serupa di dua aplikasi berbeda tidak akan saling menimpa atau mengakses tiket aplikasi lain.',
   },
   {
     category: 'Keandalan & Offline',

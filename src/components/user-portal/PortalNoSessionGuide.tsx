@@ -283,27 +283,59 @@ export function PortalNoSessionGuide() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="rounded-lg border border-line bg-subtle/30 p-3 space-y-1">
-                <div className="font-semibold text-ink">Helpdesk Core Engine</div>
-                <div className="text-[11px] text-ink-muted">PocketBase Service on Port 8094 · Reverse Proxy Caddy /helpdesk-pb/</div>
-                <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-medium">HEALTHY · 0 LATENCY ANOMALY</div>
+                <div className="font-semibold text-ink">
+                  {isEn ? 'Helpdesk Core Engine' : 'Mesin Utama Helpdesk'}
+                </div>
+                <div className="text-[11px] text-ink-muted">
+                  {isEn
+                    ? 'PocketBase Service on Port 8094 · Reverse Proxy Caddy /helpdesk-pb/'
+                    : 'Layanan PocketBase Port 8094 · Reverse Proxy Caddy /helpdesk-pb/'}
+                </div>
+                <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-medium">
+                  {isEn ? 'HEALTHY · 0 LATENCY ANOMALY' : 'NORMAL · TANPA ANOMALI LATENSI'}
+                </div>
               </div>
 
               <div className="rounded-lg border border-line bg-subtle/30 p-3 space-y-1">
-                <div className="font-semibold text-ink">Multi-Tenant Isolation</div>
-                <div className="text-[11px] text-ink-muted">Requester validation enforced via (appId + requesterUid) composite identity</div>
-                <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-medium">ENFORCED · STRICT ISOLATION</div>
+                <div className="font-semibold text-ink">
+                  {isEn ? 'Multi-Tenant Isolation' : 'Isolasi Multi-Tenant'}
+                </div>
+                <div className="text-[11px] text-ink-muted">
+                  {isEn
+                    ? 'Requester validation enforced via (appId + requesterUid) composite identity'
+                    : 'Validasi pelapor diamankan via identitas komposit (appId + requesterUid)'}
+                </div>
+                <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-medium">
+                  {isEn ? 'ENFORCED · STRICT ISOLATION' : 'TERVERIFIKASI · ISOLASI KETAT'}
+                </div>
               </div>
 
               <div className="rounded-lg border border-line bg-subtle/30 p-3 space-y-1">
-                <div className="font-semibold text-ink">Offline-First Outbox Sync</div>
-                <div className="text-[11px] text-ink-muted">LocalStorage caching with auto-retry and collision-safe mutations</div>
-                <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-medium">ENABLED · ZERO DATA LOSS</div>
+                <div className="font-semibold text-ink">
+                  {isEn ? 'Offline-First Outbox Sync' : 'Sinkronisasi Outbox Offline-First'}
+                </div>
+                <div className="text-[11px] text-ink-muted">
+                  {isEn
+                    ? 'LocalStorage caching with auto-retry and collision-safe mutations'
+                    : 'Penyimpanan lokal dengan coba ulang otomatis dan mutasi aman tabrakan'}
+                </div>
+                <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-medium">
+                  {isEn ? 'ENABLED · ZERO DATA LOSS' : 'AKTIF · DATA TIDAK HILANG'}
+                </div>
               </div>
 
               <div className="rounded-lg border border-line bg-subtle/30 p-3 space-y-1">
-                <div className="font-semibold text-ink">SLA Target Benchmarks</div>
-                <div className="text-[11px] text-ink-muted">Urgent: First response &lt;15m, Normal: &lt;2h, Resolution: &lt;24h</div>
-                <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-medium">REALTIME SLA RADAR ACTIVE</div>
+                <div className="font-semibold text-ink">
+                  {isEn ? 'SLA Target Benchmarks' : 'Target Standar SLA'}
+                </div>
+                <div className="text-[11px] text-ink-muted">
+                  {isEn
+                    ? 'Urgent: First response <15m, Normal: <2h, Resolution: <24h'
+                    : 'Darurat: Respons pertama <15m, Normal: <2h, Selesai: <24h'}
+                </div>
+                <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-medium">
+                  {isEn ? 'REALTIME SLA RADAR ACTIVE' : 'RADAR SLA REALTIME AKTIF'}
+                </div>
               </div>
             </div>
           </div>
