@@ -94,7 +94,7 @@ export function CannedResponsesTab() {
           <button
             type="button"
             onClick={handleOpenAddCanned}
-            className="inline-flex items-center gap-1.5 rounded bg-ink px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+            className="inline-flex items-center gap-1.5 rounded bg-ink px-3 py-1.5 text-xs font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
           >
             <Plus className="h-3.5 w-3.5" />
             Tambah Template
@@ -202,7 +202,7 @@ export function CannedResponsesTab() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded bg-ink px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                  className="rounded bg-ink px-4 py-1.5 text-xs font-semibold text-canvas hover:opacity-90"
                 >
                   Simpan Template
                 </button>

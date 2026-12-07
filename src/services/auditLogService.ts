@@ -1,3 +1,6 @@
+import { escapeCsvCell } from './crmLogic.ts';
+import { enqueueAdminSync, getOutbox, type Item } from './storageService.ts';
+
 /**
  * Audit Log Service for Team Transparency, Compliance, and Security Governance.
  * Tracks administrative actions: ticket status mutations, assignee changes,
@@ -35,6 +38,15 @@ const STORAGE_KEY = 'helpdesk_crm_audit_logs';
 const MAX_LOGS = 500;
 
 let memoryLogs: AuditLogEntry[] = [];
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((fn) => fn());
+
+export function subscribeAuditLogs(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
 
 function hasLocalStorage(): boolean {
   try {
@@ -78,8 +90,29 @@ export function logAuditEvent(
     }
   }
   memoryLogs = updated;
+  enqueueAdminSync('audit_logs', entry as unknown as Item);
+  notify();
 
   return entry;
+}
+
+export function applyRemoteAuditLogs(remote: AuditLogEntry[]): void {
+  let merged = [...remote];
+  for (const op of getOutbox()) {
+    if (op.collection !== 'audit_logs') continue;
+    merged = [op.item as unknown as AuditLogEntry, ...merged.filter((l) => l.id !== op.item.id)];
+  }
+  merged.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  const bounded = merged.slice(0, MAX_LOGS);
+  if (hasLocalStorage()) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(bounded));
+    } catch {
+      // quota safety
+    }
+  }
+  memoryLogs = bounded;
+  notify();
 }
 
 export const recordAuditLog = (
@@ -95,6 +128,7 @@ export function clearAuditLogs(): void {
     }
   }
   memoryLogs = [];
+  notify();
 }
 
 export function exportAuditLogs(format: 'json' | 'csv'): { blob: Blob; filename: string } {
@@ -104,13 +138,13 @@ export function exportAuditLogs(format: 'json' | 'csv'): { blob: Blob; filename:
   if (format === 'csv') {
     const headers = ['ID', 'Waktu (WIB)', 'Nama Aktor', 'Peran Aktor', 'Jenis Aksi', 'Target', 'Rincian'];
     const rows = logs.map((l) => [
-      `"${l.id}"`,
-      `"${new Date(l.timestamp).toLocaleString('id-ID')}"`,
-      `"${(l.actorName || '').replace(/"/g, '""')}"`,
-      `"${l.actorRole}"`,
-      `"${l.action}"`,
-      `"${(l.target || '').replace(/"/g, '""')}"`,
-      `"${(l.details || '').replace(/"/g, '""')}"`,
+      escapeCsvCell(l.id),
+      escapeCsvCell(new Date(l.timestamp).toLocaleString('id-ID')),
+      escapeCsvCell(l.actorName || ''),
+      escapeCsvCell(l.actorRole),
+      escapeCsvCell(l.action),
+      escapeCsvCell(l.target || ''),
+      escapeCsvCell(l.details || ''),
     ]);
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     return {

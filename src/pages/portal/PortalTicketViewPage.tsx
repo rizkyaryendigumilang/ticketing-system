@@ -54,7 +54,7 @@ export function PortalTicketViewPage() {
         <p className="text-base font-semibold text-ink">Tiket tidak ditemukan atau di luar hak akses akun Anda.</p>
         <Link
           to="/portal"
-          className="mt-4 inline-flex items-center gap-1.5 rounded bg-ink px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
+          className="mt-4 inline-flex items-center gap-1.5 rounded bg-ink px-4 py-2 text-xs font-semibold text-canvas hover:opacity-90"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Kembali ke Daftar Tiket Saya
@@ -68,11 +68,13 @@ export function PortalTicketViewPage() {
     'requester',
   );
 
-  const isSolved = ticket.status === 'solved' || ticket.status === 'closed';
-  const currentStepIdx = ticket.status === 'closed' ? 3 : Math.max(0, STEPS.indexOf(ticket.status));
+  const isSolved = ticket.status === 'solved';
+  const isClosed = ticket.status === 'closed';
+  const currentStepIdx = isClosed ? 3 : Math.max(0, STEPS.indexOf(ticket.status));
 
   const handleReply = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isClosed) return;
     if (!replyBody.trim() && attachments.length === 0) return;
     if (!requesterActor) return;
     setSubmitting(true);
@@ -219,7 +221,7 @@ export function PortalTicketViewPage() {
                 type="button"
                 disabled={csatRating === 0 || submitting}
                 onClick={handleSubmitCsat}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95 active:scale-95 disabled:opacity-40 transition-all"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-canvas shadow-xs hover:opacity-95 active:scale-95 disabled:opacity-40 transition-all"
               >
                 Kirim Penilaian
               </button>
@@ -359,62 +361,78 @@ export function PortalTicketViewPage() {
       </div>
 
       {/* Reply Form */}
-      <form onSubmit={handleReply} className="space-y-3.5 rounded-2xl border border-line bg-panel p-5 sm:p-6 shadow-card">
-        <div className="flex items-center justify-between">
-          <label htmlFor="portal-reply" className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-            <MessageSquare className="h-3.5 w-3.5" />
-            {isSolved
-              ? 'Kirim balasan untuk membuka kembali tiket'
-              : 'Tulis Balasan'}
-          </label>
-          <span
-            className={`text-[10px] tabular-nums font-mono ${
-              replyBody.length >= 3800
-                ? 'font-bold text-rose-600 dark:text-rose-400'
-                : replyBody.length >= 3200
-                ? 'font-medium text-amber-600 dark:text-amber-400'
-                : 'text-ink-muted'
-            }`}
-          >
-            {replyBody.length}/4000
-          </span>
+      {isClosed ? (
+        <div
+          id="reply-form"
+          className="rounded-2xl border border-line bg-subtle/50 p-5 text-center text-xs text-ink-muted shadow-xs"
+        >
+          <p className="font-semibold text-ink">Tiket Ditutup</p>
+          <p className="mt-1">
+            Tiket ini berstatus Ditutup secara permanen dan tidak lagi menerima balasan baru. Silakan buat tiket baru jika masih memerlukan bantuan.
+          </p>
         </div>
+      ) : (
+        <form
+          id="reply-form"
+          onSubmit={handleReply}
+          className="space-y-3.5 rounded-2xl border border-line bg-panel p-5 sm:p-6 shadow-card"
+        >
+          <div className="flex items-center justify-between">
+            <label htmlFor="portal-reply" className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+              <MessageSquare className="h-3.5 w-3.5" />
+              {isSolved
+                ? 'Kirim balasan untuk membuka kembali tiket'
+                : 'Tulis Balasan'}
+            </label>
+            <span
+              className={`text-[10px] tabular-nums font-mono ${
+                replyBody.length >= 3800
+                  ? 'font-bold text-rose-600 dark:text-rose-400'
+                  : replyBody.length >= 3200
+                  ? 'font-medium text-amber-600 dark:text-amber-400'
+                  : 'text-ink-muted'
+              }`}
+            >
+              {replyBody.length}/4000
+            </span>
+          </div>
 
-        <div className="overflow-hidden rounded-xl border border-line focus-within:border-ink transition-colors">
-          <MessageToolbar
-            textareaRef={textareaRef}
-            value={replyBody}
-            onChange={setReplyBody}
-          />
-          <textarea
-            ref={textareaRef}
-            id="portal-reply"
-            rows={3}
-            maxLength={4000}
-            value={replyBody}
-            onChange={(e) => setReplyBody(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Tulis balasan... Tekan Ctrl+Enter untuk mengirim."
-            className="w-full bg-canvas p-3 text-xs leading-relaxed text-ink placeholder:text-ink-faint focus:bg-panel focus:outline-none transition-colors"
-          />
-        </div>
+          <div className="overflow-hidden rounded-xl border border-line focus-within:border-ink transition-colors">
+            <MessageToolbar
+              textareaRef={textareaRef}
+              value={replyBody}
+              onChange={setReplyBody}
+            />
+            <textarea
+              ref={textareaRef}
+              id="portal-reply"
+              rows={3}
+              maxLength={4000}
+              value={replyBody}
+              onChange={(e) => setReplyBody(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Tulis balasan... Tekan Ctrl+Enter untuk mengirim."
+              className="w-full bg-canvas p-3 text-xs leading-relaxed text-ink placeholder:text-ink-faint focus:bg-panel focus:outline-none transition-colors"
+            />
+          </div>
 
-        <ScreenshotUploader attachments={attachments} onChange={setAttachments} />
+          <ScreenshotUploader attachments={attachments} onChange={setAttachments} />
 
-        <div className="flex items-center justify-between pt-2 border-t border-line/60">
-          <span className="hidden text-[10px] text-ink-faint sm:inline">
-            (Tekan Ctrl+Enter untuk mengirim)
-          </span>
-          <button
-            type="submit"
-            disabled={submitting || (!replyBody.trim() && attachments.length === 0)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-white hover:opacity-95 shadow-xs active:scale-95 disabled:opacity-40 transition-all"
-          >
-            <Send className="h-3.5 w-3.5" />
-            {isSolved ? 'Kirim & Buka Kembali' : 'Kirim Balasan'}
-          </button>
-        </div>
-      </form>
+          <div className="flex items-center justify-between pt-2 border-t border-line/60">
+            <span className="hidden text-[10px] text-ink-faint sm:inline">
+              (Tekan Ctrl+Enter untuk mengirim)
+            </span>
+            <button
+              type="submit"
+              disabled={submitting || (!replyBody.trim() && attachments.length === 0)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-canvas hover:opacity-95 shadow-xs active:scale-95 disabled:opacity-40 transition-all"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {isSolved ? 'Kirim & Buka Kembali' : 'Kirim Balasan'}
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Lightbox Modal */}
       {lightboxImg && (

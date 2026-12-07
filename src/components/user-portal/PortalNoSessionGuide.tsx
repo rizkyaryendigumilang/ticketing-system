@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Zap,
 } from 'lucide-react';
-import { VPS_APPS, DEMO_ACCOUNTS } from '../../config/vpsAppsConfig';
+import { VPS_APPS, DEMO_ACCOUNTS, PB_PORT } from '../../config/vpsAppsConfig';
 import { useCrm } from '../../context/CrmContext';
 import { SelfServiceDeflectionWidget } from '../widgets/SelfServiceDeflectionWidget';
 
@@ -61,7 +61,7 @@ export function PortalNoSessionGuide() {
             {admin ? (
               <Link
                 to="/admin"
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
               >
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
                 <span>{isEn ? 'Open Admin Workspace' : 'Buka Dashboard Admin'}</span>
@@ -119,7 +119,7 @@ export function PortalNoSessionGuide() {
           onClick={() => setActiveTab('apps')}
           className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
             activeTab === 'apps'
-              ? 'bg-ink text-white shadow-xs'
+              ? 'bg-ink text-canvas shadow-xs'
               : 'text-ink-muted hover:text-ink hover:bg-subtle'
           }`}
         >
@@ -133,7 +133,7 @@ export function PortalNoSessionGuide() {
           onClick={() => setActiveTab('kb')}
           className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
             activeTab === 'kb'
-              ? 'bg-ink text-white shadow-xs'
+              ? 'bg-ink text-canvas shadow-xs'
               : 'text-ink-muted hover:text-ink hover:bg-subtle'
           }`}
         >
@@ -146,7 +146,7 @@ export function PortalNoSessionGuide() {
           onClick={() => setActiveTab('health')}
           className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
             activeTab === 'health'
-              ? 'bg-ink text-white shadow-xs'
+              ? 'bg-ink text-canvas shadow-xs'
               : 'text-ink-muted hover:text-ink hover:bg-subtle'
           }`}
         >
@@ -232,7 +232,7 @@ export function PortalNoSessionGuide() {
                       <button
                         type="button"
                         onClick={() => handleStartDemoSession(demo)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-xs font-semibold text-white shadow-2xs hover:opacity-90 active:scale-95 transition-all"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-xs font-semibold text-canvas shadow-2xs hover:opacity-90 active:scale-95 transition-all"
                       >
                         <span>{isEn ? 'Launch Session' : 'Masuk Sesi'}</span>
                         <ArrowRight className="h-3 w-3" />
@@ -288,8 +288,8 @@ export function PortalNoSessionGuide() {
                 </div>
                 <div className="text-[11px] text-ink-muted">
                   {isEn
-                    ? 'PocketBase Service on Port 8094 · Reverse Proxy Caddy /helpdesk-pb/'
-                    : 'Layanan PocketBase Port 8094 · Reverse Proxy Caddy /helpdesk-pb/'}
+                    ? `PocketBase Service on Port ${PB_PORT} · Reverse Proxy Caddy /helpdesk-pb/`
+                    : `Layanan PocketBase Port ${PB_PORT} · Reverse Proxy Caddy /helpdesk-pb/`}
                 </div>
                 <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-medium">
                   {isEn ? 'HEALTHY · 0 LATENCY ANOMALY' : 'NORMAL · TANPA ANOMALI LATENSI'}

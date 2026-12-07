@@ -67,8 +67,10 @@ function PortalGuard({ children }: { children: React.ReactNode }) {
 }
 
 function RootRedirect() {
-  const { admin, requester } = useCrm();
-  if (admin) return <Navigate to="/admin" replace />;
+  const { admin, requester, settings } = useCrm();
+  if (admin) {
+    return <Navigate to={settings.defaultView === 'tickets' ? '/admin/tickets' : '/admin'} replace />;
+  }
   if (requester) return <Navigate to="/portal" replace />;
   return <Navigate to="/login" replace />;
 }

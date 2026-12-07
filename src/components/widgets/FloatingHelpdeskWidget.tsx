@@ -277,7 +277,7 @@ export function FloatingHelpdeskWidget({
                     <button
                       type="submit"
                       disabled={submitting || !subject.trim()}
-                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink py-2 text-xs font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 disabled:opacity-50 transition-all"
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink py-2 text-xs font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 disabled:opacity-50 transition-all"
                     >
                       <Send className="h-3 w-3" />
                       {submitting ? 'Mengirim...' : 'Kirim Laporan Bantuan'}
@@ -318,7 +318,7 @@ export function FloatingHelpdeskWidget({
                       </div>
                       <p className="text-xs font-medium text-ink line-clamp-1">{t.subject}</p>
                       <a
-                        href={`/helpdesk/portal/ticket/${t.id}`}
+                        href={`${import.meta.env.BASE_URL}portal/ticket/${t.id}`}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline pt-1"
@@ -356,7 +356,7 @@ export function FloatingHelpdeskWidget({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="group relative flex h-12 w-12 items-center justify-center rounded-full bg-ink text-white shadow-xl hover:opacity-95 active:scale-95 transition-[transform,opacity] cursor-pointer"
+        className="group relative flex h-12 w-12 items-center justify-center rounded-full bg-ink text-canvas shadow-xl hover:opacity-95 active:scale-95 transition-[transform,opacity] cursor-pointer"
         aria-label="Buka Widget Bantuan"
         title="Pusat Bantuan & Tiket"
       >
@@ -364,7 +364,7 @@ export function FloatingHelpdeskWidget({
           <X className="h-6 w-6" />
         ) : (
           <>
-            <LifeBuoy className="h-6 w-6 text-white group-hover:rotate-45 transition-transform duration-300" />
+            <LifeBuoy className="h-6 w-6 text-canvas group-hover:rotate-45 transition-transform duration-300" />
             {activeCount > 0 && (
               <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-[10px] font-bold text-white shadow-sm ring-2 ring-panel">
                 {activeCount}

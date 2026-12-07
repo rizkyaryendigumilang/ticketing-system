@@ -2,22 +2,30 @@ import React, { useState } from 'react';
 import { Lock, User } from 'lucide-react';
 import { useCrm } from '../../../context/CrmContext';
 import { useToast } from '../../../context/ToastContext';
+import { changeAdminPassword } from '../../../services/authHandoffService';
 
 export function AccountTab() {
-  const { admin, t } = useCrm();
+  const { admin, updateAdminName, t } = useCrm();
   const toast = useToast();
 
   const [adminName, setAdminName] = useState(admin?.name ?? 'Superadmin');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    const clean = adminName.trim();
+    if (!clean) {
+      toast.error('Nama tampilan tidak boleh kosong');
+      return;
+    }
+    updateAdminName(clean);
     toast.success('Profil Superadmin berhasil diperbarui.');
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newPassword.length < 8) {
       toast.error('Kata sandi baru minimal 8 karakter');
@@ -27,10 +35,18 @@ export function AccountTab() {
       toast.error('Konfirmasi kata sandi tidak cocok');
       return;
     }
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    toast.success('Kata sandi berhasil diperbarui');
+    setSavingPassword(true);
+    try {
+      await changeAdminPassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      toast.success('Kata sandi superuser berhasil diperbarui di PocketBase.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui kata sandi');
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
   return (
@@ -71,7 +87,7 @@ export function AccountTab() {
           <div className="pt-2">
             <button
               type="submit"
-              className="rounded bg-ink px-4 py-2 font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+              className="rounded bg-ink px-4 py-2 font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
             >
               {t('settings.saveChanges')}
             </button>
@@ -129,9 +145,10 @@ export function AccountTab() {
           <div className="pt-2">
             <button
               type="submit"
-              className="rounded bg-ink px-4 py-2 font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+              disabled={savingPassword}
+              className="rounded bg-ink px-4 py-2 font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all disabled:opacity-50"
             >
-              Perbarui Kata Sandi
+              {savingPassword ? 'Menyimpan...' : 'Perbarui Kata Sandi'}
             </button>
           </div>
         </form>

@@ -1,5 +1,6 @@
 import type { Ticket } from '../types/crm';
 import type { AppNotification } from '../types/notification';
+import { enqueueAdminSync, getOutbox, type Item } from './storageService.ts';
 
 const NOTIFICATIONS_KEY = 'vps-crm:notifications';
 
@@ -47,19 +48,40 @@ export function getNotifications(): AppNotification[] {
 }
 
 export function markAsRead(id: string): void {
+  const target = cache.find((n) => n.id === id);
   cache = cache.map((n) => (n.id === id ? { ...n, read: true } : n));
   writeNotifications(cache);
+  if (target && !target.read) {
+    enqueueAdminSync('notifications', { ...target, read: true } as unknown as Item, 'upsert', { read: true });
+  }
   notify();
 }
 
 export function markAllAsRead(): void {
+  const unread = cache.filter((n) => !n.read);
   cache = cache.map((n) => ({ ...n, read: true }));
   writeNotifications(cache);
+  for (const n of unread) {
+    enqueueAdminSync('notifications', { ...n, read: true } as unknown as Item, 'upsert', { read: true });
+  }
   notify();
 }
 
 export function clearNotifications(): void {
   cache = [];
+  writeNotifications(cache);
+  notify();
+}
+
+export function applyRemoteNotifications(remote: AppNotification[]): void {
+  let list = [...remote];
+  for (const op of getOutbox()) {
+    if (op.collection !== 'notifications') continue;
+    if (op.action === 'delete') list = list.filter((n) => n.id !== op.item.id);
+    else list = [...list.filter((n) => n.id !== op.item.id), op.item as unknown as AppNotification];
+  }
+  list.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  cache = list.slice(0, 50);
   writeNotifications(cache);
   notify();
 }
@@ -76,6 +98,7 @@ export function addNotification(
 
   cache = [newNotif, ...cache].slice(0, 50); // Keep max 50 items
   writeNotifications(cache);
+  enqueueAdminSync('notifications', newNotif as unknown as Item);
   notify();
   return newNotif;
 }
@@ -140,6 +163,9 @@ export function syncTicketAlerts(tickets: Ticket[]): AppNotification[] {
   if (generated.length > 0) {
     cache = [...generated, ...cache].slice(0, 50);
     writeNotifications(cache);
+    for (const n of generated) {
+      enqueueAdminSync('notifications', n as unknown as Item);
+    }
     notify();
   }
 

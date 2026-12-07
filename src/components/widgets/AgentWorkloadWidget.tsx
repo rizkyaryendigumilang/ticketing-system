@@ -100,7 +100,7 @@ export function AgentWorkloadWidget() {
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink text-white font-mono text-[10px] font-bold">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink text-canvas font-mono text-[10px] font-bold">
                     {member.name.charAt(0).toUpperCase()}
                   </span>
                   <div className="truncate">

@@ -92,7 +92,7 @@ export function UserTicketList({
             type="button"
             onClick={() => setFilter('all')}
             className={`rounded-md px-3 py-1 font-medium transition-all ${
-              filter === 'all' ? 'bg-ink text-white font-semibold shadow-xs' : 'text-ink-muted hover:text-ink'
+              filter === 'all' ? 'bg-ink text-canvas font-semibold shadow-xs' : 'text-ink-muted hover:text-ink'
             }`}
           >
             {t('tickets.filterAllStatus')} ({tickets.length})
@@ -101,7 +101,7 @@ export function UserTicketList({
             type="button"
             onClick={() => setFilter('active')}
             className={`rounded-md px-3 py-1 font-medium transition-all ${
-              filter === 'active' ? 'bg-ink text-white font-semibold shadow-xs' : 'text-ink-muted hover:text-ink'
+              filter === 'active' ? 'bg-ink text-canvas font-semibold shadow-xs' : 'text-ink-muted hover:text-ink'
             }`}
           >
             {t('dash.inProgress')} ({activeCount})
@@ -110,7 +110,7 @@ export function UserTicketList({
             type="button"
             onClick={() => setFilter('solved')}
             className={`rounded-md px-3 py-1 font-medium transition-all ${
-              filter === 'solved' ? 'bg-ink text-white font-semibold shadow-xs' : 'text-ink-muted hover:text-ink'
+              filter === 'solved' ? 'bg-ink text-canvas font-semibold shadow-xs' : 'text-ink-muted hover:text-ink'
             }`}
           >
             {t('status.solved')} ({solvedCount})
@@ -229,7 +229,7 @@ export function UserTicketList({
             <button
               type="button"
               onClick={onCreateNew}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
             >
               <Plus className="h-3.5 w-3.5" />
               Buat Tiket Laporan Baru

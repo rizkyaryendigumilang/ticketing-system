@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { TerminalSquare } from 'lucide-react';
+import { Send, TerminalSquare } from 'lucide-react';
 import { useCrm } from '../../../context/CrmContext';
 import { useToast } from '../../../context/ToastContext';
 import { IntegrationTabContent } from '../../../pages/admin/AdminIntegrationPage';
+import { testWebhookRemote } from '../../../services/pbClient';
+import { safeHttpUrl } from '../../../services/crmLogic';
 
 export function IntegrationsTab() {
   const { settings, updateSettings, t } = useCrm();
@@ -14,15 +16,42 @@ export function IntegrationsTab() {
   const [outboundWebhookUrl, setOutboundWebhookUrl] = useState(
     settings.outboundWebhookUrl,
   );
+  const [testingWebhook, setTestingWebhook] = useState(false);
 
   const handleSaveWebhook = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    const cleanUrl = outboundWebhookUrl.trim();
+    if (outboundWebhookEnabled && !safeHttpUrl(cleanUrl)) {
+      toast.error('URL webhook harus diawali http:// atau https://.');
+      return;
+    }
     updateSettings({
       ...settings,
       outboundWebhookEnabled,
-      outboundWebhookUrl: outboundWebhookUrl.trim(),
+      outboundWebhookUrl: cleanUrl ? safeHttpUrl(cleanUrl) || '' : '',
     });
     toast.success(t('settings.saved'));
+  };
+
+  const handleTestWebhook = async () => {
+    const cleanUrl = safeHttpUrl(outboundWebhookUrl.trim());
+    if (!cleanUrl) {
+      toast.error('Masukkan URL webhook http(s):// yang valid terlebih dahulu.');
+      return;
+    }
+    setTestingWebhook(true);
+    try {
+      const res = await testWebhookRemote(cleanUrl);
+      if (res.ok) {
+        toast.success(`Uji webhook berhasil (HTTP ${res.status ?? 200}).`);
+      } else {
+        toast.error(res.message || `Webhook merespons HTTP ${res.status ?? 'gagal'}.`);
+      }
+    } catch {
+      toast.error('Gagal menghubungi URL webhook (periksa endpoint / CORS).');
+    } finally {
+      setTestingWebhook(false);
+    }
   };
 
   return (
@@ -62,12 +91,23 @@ export function IntegrationsTab() {
             />
           </div>
 
-          <button
-            type="submit"
-            className="rounded bg-ink px-4 py-2 font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
-          >
-            {t('settings.saveChanges')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="submit"
+              className="rounded bg-ink px-4 py-2 font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
+            >
+              {t('settings.saveChanges')}
+            </button>
+            <button
+              type="button"
+              disabled={testingWebhook}
+              onClick={handleTestWebhook}
+              className="inline-flex items-center gap-1.5 rounded border border-line bg-subtle px-3 py-2 font-medium text-ink hover:border-line-strong active:scale-95 transition-all disabled:opacity-50"
+            >
+              <Send className="h-3 w-3" />
+              <span>{testingWebhook ? 'Mengirim...' : 'Uji Webhook'}</span>
+            </button>
+          </div>
         </form>
       </div>
     </div>

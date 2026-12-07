@@ -1,6 +1,7 @@
 // Local store: the UI always reads from here. PocketBase sync lives in pbClient.ts.
-import { buildSeed, SEED_APPS } from '../config/seedData.ts';
+import { buildSeed, SEED_APPS, VPS_ORIGIN } from '../config/seedData.ts';
 import { CANNED_RESPONSES } from '../config/vpsAppsConfig.ts';
+import type { AdminMetaCollectionName, CollectionName } from '../config/pbSchema.ts';
 import { saveAttachment, loadAttachment } from './attachmentStore.ts';
 import type { AppSource, CannedResponse, CrmUser, Ticket, TicketMessage } from '../types/crm';
 
@@ -33,7 +34,7 @@ export interface SystemSettings {
 export const DEFAULT_SETTINGS: SystemSettings = {
   handoffSecret: 'vps-helpdesk-secret-key',
   handoffExpiryMinutes: 15,
-  allowedOrigins: ['https://43.156.236.102', 'http://localhost:5173'],
+  allowedOrigins: [VPS_ORIGIN, 'http://localhost:5173'],
   telegramEnabled: false,
   telegramBotToken: '',
   telegramChatId: '',
@@ -62,20 +63,49 @@ export interface CrmData {
   messages: TicketMessage[];
 }
 
-export type Collection = 'crm_users' | 'tickets' | 'ticket_messages';
-type Item = CrmUser | Ticket | TicketMessage;
+export type CoreCollection = 'crm_users' | 'tickets' | 'ticket_messages';
+export type Collection = CollectionName;
+export type Item = { id: string };
+type CoreItem = CrmUser | Ticket | TicketMessage;
 
-const LIST: Record<Collection, 'users' | 'tickets' | 'messages'> = {
+const LIST: Record<CoreCollection, 'users' | 'tickets' | 'messages'> = {
   crm_users: 'users',
   tickets: 'tickets',
   ticket_messages: 'messages',
 };
+
+export const SYSTEM_SETTINGS_ID = 'global_settings';
+export const PUBLIC_CONFIG_ID = 'global_public_config';
+
+export type PublicConfig = Pick<
+  SystemSettings,
+  | 'enforceHandoffSignatures'
+  | 'handoffExpiryMinutes'
+  | 'allowedOrigins'
+  | 'maintenanceNoticeEnabled'
+  | 'maintenanceNoticeTitle'
+  | 'maintenanceNoticeMessage'
+  | 'maintenanceNoticeAppId'
+>;
+
+export function extractPublicConfig(s: SystemSettings): PublicConfig {
+  return {
+    enforceHandoffSignatures: Boolean(s.enforceHandoffSignatures),
+    handoffExpiryMinutes: Number(s.handoffExpiryMinutes) || 15,
+    allowedOrigins: Array.isArray(s.allowedOrigins) && s.allowedOrigins.length > 0 ? s.allowedOrigins : [VPS_ORIGIN],
+    maintenanceNoticeEnabled: Boolean(s.maintenanceNoticeEnabled),
+    maintenanceNoticeTitle: s.maintenanceNoticeTitle ?? '',
+    maintenanceNoticeMessage: s.maintenanceNoticeMessage ?? '',
+    maintenanceNoticeAppId: s.maintenanceNoticeAppId ?? 'all',
+  };
+}
 
 /** A change made locally that PocketBase has not confirmed yet. */
 export interface OutboxOp {
   collection: Collection;
   item: Item; // full record after the change
   patch?: Record<string, unknown>; // present for updates: only the changed fields
+  action?: 'upsert' | 'delete';
   asAdmin: boolean; // needs a PocketBase superuser session to be accepted
 }
 
@@ -101,6 +131,24 @@ function read<T>(key: string, fallback: () => T): T {
   }
 }
 
+function offloadItemAttachments<T extends Item>(item: T): T {
+  const withAttachments = item as T & { attachments?: string[] };
+  if (!Array.isArray(withAttachments.attachments) || withAttachments.attachments.length === 0) {
+    return item;
+  }
+  let changed = false;
+  const nextAttachments = withAttachments.attachments.map((att, idx) => {
+    if (typeof att === 'string' && att.startsWith('data:') && att.length > 500) {
+      const attId = `att_${item.id}_${idx}`;
+      void saveAttachment(attId, att);
+      changed = true;
+      return `attachment:${attId}`;
+    }
+    return att;
+  });
+  return changed ? ({ ...item, attachments: nextAttachments } as T) : item;
+}
+
 function write(key: string, value: unknown) {
   try {
     if (hasLocalStorage()) {
@@ -113,30 +161,18 @@ function write(key: string, value: unknown) {
         const payload = value as CrmData;
         const lightweightData: CrmData = {
           ...payload,
-          tickets: payload.tickets.map((t) => ({
-            ...t,
-            attachments: t.attachments?.map((att, idx) => {
-              if (typeof att === 'string' && att.startsWith('data:') && att.length > 500) {
-                const attId = `att_${t.id}_${idx}`;
-                void saveAttachment(attId, att);
-                return `attachment:${attId}`;
-              }
-              return att;
-            }),
-          })),
-          messages: payload.messages.map((m) => ({
-            ...m,
-            attachments: m.attachments?.map((att, idx) => {
-              if (typeof att === 'string' && att.startsWith('data:') && att.length > 500) {
-                const attId = `att_${m.id}_${idx}`;
-                void saveAttachment(attId, att);
-                return `attachment:${attId}`;
-              }
-              return att;
-            }),
-          })),
+          tickets: payload.tickets.map(offloadItemAttachments),
+          messages: payload.messages.map(offloadItemAttachments),
         };
         localStorage.setItem(key, JSON.stringify(lightweightData));
+        return;
+      }
+      if (key === OUTBOX_KEY && Array.isArray(value)) {
+        const lightweightOutbox = (value as OutboxOp[]).map((op) => ({
+          ...op,
+          item: offloadItemAttachments(op.item),
+        }));
+        localStorage.setItem(key, JSON.stringify(lightweightOutbox));
         return;
       }
     } catch {
@@ -145,32 +181,45 @@ function write(key: string, value: unknown) {
   }
 }
 
-function hydrateAttachmentsAsync(crmData: CrmData) {
+async function hydrateAttachmentsAsync(crmData: CrmData) {
   if (typeof window === 'undefined') return;
-  crmData.tickets.forEach((t) => {
-    t.attachments?.forEach(async (att, idx) => {
+  const targets: Array<{ listKey: 'tickets' | 'messages'; id: string; idx: number; attId: string }> = [];
+  for (const t of crmData.tickets) {
+    t.attachments?.forEach((att, idx) => {
       if (typeof att === 'string' && att.startsWith('attachment:')) {
-        const id = att.slice('attachment:'.length);
-        const resolved = await loadAttachment(id);
-        if (resolved && t.attachments) {
-          t.attachments[idx] = resolved;
-          notify();
-        }
+        targets.push({ listKey: 'tickets', id: t.id, idx, attId: att.slice('attachment:'.length) });
       }
     });
-  });
-  crmData.messages.forEach((m) => {
-    m.attachments?.forEach(async (att, idx) => {
+  }
+  for (const m of crmData.messages) {
+    m.attachments?.forEach((att, idx) => {
       if (typeof att === 'string' && att.startsWith('attachment:')) {
-        const id = att.slice('attachment:'.length);
-        const resolved = await loadAttachment(id);
-        if (resolved && m.attachments) {
-          m.attachments[idx] = resolved;
-          notify();
-        }
+        targets.push({ listKey: 'messages', id: m.id, idx, attId: att.slice('attachment:'.length) });
       }
     });
-  });
+  }
+  if (targets.length === 0) return;
+
+  await Promise.all(
+    targets.map(async (target) => {
+      const resolved = await loadAttachment(target.attId);
+      if (!resolved) return;
+      const list = data[target.listKey] as Array<Ticket | TicketMessage>;
+      let changed = false;
+      const nextList = list.map((item) => {
+        if (item.id !== target.id || !item.attachments) return item;
+        if (item.attachments[target.idx] !== `attachment:${target.attId}`) return item;
+        changed = true;
+        const nextAttachments = [...item.attachments];
+        nextAttachments[target.idx] = resolved;
+        return { ...item, attachments: nextAttachments };
+      });
+      if (changed) {
+        data = { ...data, [target.listKey]: nextList };
+        notify();
+      }
+    }),
+  );
 }
 
 const seed = (): CrmData => ({ apps: SEED_APPS, ...buildSeed() });
@@ -197,7 +246,16 @@ function commit(next: CrmData) {
   notify();
 }
 
-export function upsertLocal(collection: Collection, item: Item, isServerRealtime = false) {
+let flushTrigger: (() => void) | null = null;
+export function registerFlushHandler(fn: () => void) {
+  flushTrigger = fn;
+}
+
+function isCoreCollection(collection: Collection): collection is CoreCollection {
+  return collection === 'crm_users' || collection === 'tickets' || collection === 'ticket_messages';
+}
+
+export function upsertLocal(collection: CoreCollection, item: CoreItem, isServerRealtime = false) {
   // If this update comes from server realtime, do not overwrite optimistic mutations pending in outbox
   if (isServerRealtime) {
     const hasPendingOutbox = outbox.some((op) => op.collection === collection && op.item.id === item.id);
@@ -205,25 +263,30 @@ export function upsertLocal(collection: Collection, item: Item, isServerRealtime
   }
 
   const key = LIST[collection];
-  const list = data[key] as Item[];
+  const list = data[key] as CoreItem[];
   const exists = list.some((x) => x.id === item.id);
   commit({ ...data, [key]: exists ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item] });
 }
 
-export function removeLocal(collection: Collection, id: string) {
+export function removeLocal(collection: CoreCollection, id: string) {
   const key = LIST[collection];
-  commit({ ...data, [key]: (data[key] as Item[]).filter((x) => x.id !== id) });
+  commit({ ...data, [key]: (data[key] as CoreItem[]).filter((x) => x.id !== id) });
 }
 
 /** Replace everything with what PocketBase returned, then re-apply changes it has not accepted yet. */
 export function replaceAll(next: CrmData) {
   const merged = { ...next, apps: next.apps.length ? next.apps : data.apps };
   for (const op of outbox) {
+    if (!isCoreCollection(op.collection)) continue;
     const key = LIST[op.collection];
-    const list = merged[key] as Item[];
-    merged[key] = [...list.filter((x) => x.id !== op.item.id), op.item] as never;
+    const list = merged[key] as CoreItem[];
+    merged[key] =
+      op.action === 'delete'
+        ? (list.filter((x) => x.id !== op.item.id) as never)
+        : ([...list.filter((x) => x.id !== op.item.id), op.item as unknown as CoreItem] as never);
   }
   commit(merged);
+  hydrateAttachmentsAsync(merged);
 }
 
 export function setOutbox(next: OutboxOp[]) {
@@ -232,7 +295,38 @@ export function setOutbox(next: OutboxOp[]) {
   notify();
 }
 
-export const enqueue = (op: OutboxOp) => setOutbox([...outbox, op]);
+export function enqueue(op: OutboxOp) {
+  const idx = outbox.findIndex((o) => o.collection === op.collection && o.item.id === op.item.id);
+  if (idx === -1) {
+    setOutbox([...outbox, op]);
+    return;
+  }
+  const existing = outbox[idx];
+  const mergedOp: OutboxOp =
+    op.action === 'delete'
+      ? { ...op }
+      : {
+          collection: op.collection,
+          item: op.item,
+          action: op.action ?? existing.action,
+          patch: !existing.patch ? undefined : op.patch ? { ...existing.patch, ...op.patch } : undefined,
+          asAdmin: existing.asAdmin || op.asAdmin,
+        };
+  const next = [...outbox];
+  next[idx] = mergedOp;
+  setOutbox(next);
+}
+
+/** Queues an admin metadata mutation (settings, team, canned responses, keys, logs, notifications) and triggers sync. */
+export function enqueueAdminSync(
+  collection: AdminMetaCollectionName,
+  item: Item,
+  action: 'upsert' | 'delete' = 'upsert',
+  patch?: Record<string, unknown>,
+) {
+  enqueue({ collection, item, action, patch, asAdmin: true });
+  flushTrigger?.();
+}
 
 export function resetToSeed() {
   setOutbox([]);
@@ -278,13 +372,86 @@ export const getSettings = () => settings;
 export function saveSettings(next: SystemSettings) {
   settings = next;
   write(SETTINGS_KEY, settings);
+  enqueueAdminSync('system_settings', { id: SYSTEM_SETTINGS_ID, ...settings });
+  enqueueAdminSync('public_config', { id: PUBLIC_CONFIG_ID, ...extractPublicConfig(settings) });
+  notify();
+}
+
+export function applyRemoteSettings(remote: Partial<SystemSettings>) {
+  const pending = outbox.find((op) => op.collection === 'system_settings' && op.item.id === SYSTEM_SETTINGS_ID);
+  const merged = pending ? (pending.item as unknown as SystemSettings) : { ...settings, ...remote };
+  settings = { ...DEFAULT_SETTINGS, ...merged };
+  write(SETTINGS_KEY, settings);
+  notify();
+}
+
+/** Merges publicly safe config flags (maintenance banner, signature enforcement, origins) into client state. */
+export function applyRemotePublicConfig(remote: Partial<PublicConfig>) {
+  const pending = outbox.find(
+    (op) =>
+      (op.collection === 'system_settings' && op.item.id === SYSTEM_SETTINGS_ID) ||
+      (op.collection === 'public_config' && op.item.id === PUBLIC_CONFIG_ID),
+  );
+  if (pending) return;
+  settings = {
+    ...DEFAULT_SETTINGS,
+    ...settings,
+    ...(remote.enforceHandoffSignatures !== undefined ? { enforceHandoffSignatures: remote.enforceHandoffSignatures } : {}),
+    ...(remote.handoffExpiryMinutes !== undefined ? { handoffExpiryMinutes: remote.handoffExpiryMinutes } : {}),
+    ...(remote.allowedOrigins !== undefined ? { allowedOrigins: remote.allowedOrigins } : {}),
+    ...(remote.maintenanceNoticeEnabled !== undefined ? { maintenanceNoticeEnabled: remote.maintenanceNoticeEnabled } : {}),
+    ...(remote.maintenanceNoticeTitle !== undefined ? { maintenanceNoticeTitle: remote.maintenanceNoticeTitle } : {}),
+    ...(remote.maintenanceNoticeMessage !== undefined ? { maintenanceNoticeMessage: remote.maintenanceNoticeMessage } : {}),
+    ...(remote.maintenanceNoticeAppId !== undefined ? { maintenanceNoticeAppId: remote.maintenanceNoticeAppId } : {}),
+  };
+  write(SETTINGS_KEY, settings);
+  notify();
+}
+
+/** Strips sensitive notification/webhook/HMAC secrets from client storage upon admin sign-out. */
+export function clearAdminSecretsFromSettings() {
+  settings = {
+    ...settings,
+    handoffSecret: '',
+    telegramEnabled: false,
+    telegramBotToken: '',
+    telegramChatId: '',
+    outboundWebhookEnabled: false,
+    outboundWebhookUrl: '',
+  };
+  write(SETTINGS_KEY, settings);
   notify();
 }
 
 let cannedList = read<CannedResponse[]>(CANNED_KEY, () => CANNED_RESPONSES);
 export const getCannedList = () => cannedList;
 export function saveCannedList(next: CannedResponse[]) {
+  const prevById = new Map(cannedList.map((c) => [c.id, c]));
+  const nextIds = new Set(next.map((c) => c.id));
+  for (const item of next) {
+    const old = prevById.get(item.id);
+    if (!old || old.title !== item.title || old.content !== item.content || old.category !== item.category) {
+      enqueueAdminSync('canned_responses', item as unknown as Item);
+    }
+  }
+  for (const [oldId, oldItem] of prevById) {
+    if (!nextIds.has(oldId)) {
+      enqueueAdminSync('canned_responses', oldItem as unknown as Item, 'delete');
+    }
+  }
   cannedList = next;
+  write(CANNED_KEY, cannedList);
+  notify();
+}
+
+export function applyRemoteCannedList(remote: CannedResponse[]) {
+  let list = [...remote];
+  for (const op of outbox) {
+    if (op.collection !== 'canned_responses') continue;
+    if (op.action === 'delete') list = list.filter((c) => c.id !== op.item.id);
+    else list = [...list.filter((c) => c.id !== op.item.id), op.item as unknown as CannedResponse];
+  }
+  cannedList = list;
   write(CANNED_KEY, cannedList);
   notify();
 }

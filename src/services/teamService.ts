@@ -1,5 +1,6 @@
 import type { TeamMember, PermissionDefinition, InvitationInput, UserRole } from '../types/team';
 import { logAuditEvent } from './auditLogService.ts';
+import { enqueueAdminSync, getOutbox, type Item } from './storageService.ts';
 
 const TEAM_KEY = 'vps-crm:team_members';
 
@@ -150,6 +151,7 @@ export function addTeamMember(input: InvitationInput): TeamMember {
 
   teamCache = [...teamCache, newMember];
   writeTeam(teamCache);
+  enqueueAdminSync('team_members', newMember as unknown as Item);
   logAuditEvent({
     actorId: 'superadmin',
     actorName: 'Superadmin',
@@ -164,16 +166,18 @@ export function addTeamMember(input: InvitationInput): TeamMember {
 
 export function updateMemberRole(id: string, role: UserRole): void {
   const member = teamCache.find((m) => m.id === id);
+  const updated = member ? { ...member, role } : null;
   teamCache = teamCache.map((m) => (m.id === id ? { ...m, role } : m));
   writeTeam(teamCache);
-  if (member) {
+  if (updated) {
+    enqueueAdminSync('team_members', updated as unknown as Item, 'upsert', { role });
     logAuditEvent({
       actorId: 'superadmin',
       actorName: 'Superadmin',
       actorRole: 'superadmin',
       action: 'team_role_change',
-      target: member.name,
-      details: `Mengubah peran ${member.name} (${member.email}) menjadi ${role}.`,
+      target: updated.name,
+      details: `Mengubah peran ${updated.name} (${updated.email}) menjadi ${role}.`,
     });
   }
   notify();
@@ -181,6 +185,19 @@ export function updateMemberRole(id: string, role: UserRole): void {
 
 export function removeTeamMember(id: string): void {
   teamCache = teamCache.filter((m) => m.id !== id);
+  writeTeam(teamCache);
+  enqueueAdminSync('team_members', { id }, 'delete');
+  notify();
+}
+
+export function applyRemoteTeamMembers(remote: TeamMember[]): void {
+  let list = [...remote];
+  for (const op of getOutbox()) {
+    if (op.collection !== 'team_members') continue;
+    if (op.action === 'delete') list = list.filter((m) => m.id !== op.item.id);
+    else list = [...list.filter((m) => m.id !== op.item.id), op.item as unknown as TeamMember];
+  }
+  teamCache = list.length ? list : INITIAL_TEAM;
   writeTeam(teamCache);
   notify();
 }

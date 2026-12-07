@@ -16,22 +16,31 @@ export interface Actor {
 
 const now = () => new Date().toISOString();
 
-function postMessage(ticketId: string, actor: Actor | 'system', body: string, extra: Partial<TicketMessage> = {}) {
+function postMessage(
+  ticketId: string,
+  actor: Actor | 'system',
+  body: string,
+  extra: Partial<TicketMessage> = {},
+  asAdminOverride?: boolean,
+) {
   const sender =
     actor === 'system'
       ? { senderId: 'system', senderName: 'Sistem', senderRole: 'system' as const }
       : { senderId: actor.id, senderName: actor.name, senderRole: actor.role };
+  const cleanBody = sanitizeTicketInput(body);
+  const resolvedBody = cleanBody || ((extra.attachments?.length ?? 0) > 0 ? '[Lampiran]' : '');
+  const asAdmin = asAdminOverride ?? (actor !== 'system' && actor.role === 'admin');
   const message: TicketMessage = {
     id: newId(),
     ticketId,
     ...sender,
-    body: sanitizeTicketInput(body),
+    body: resolvedBody,
     attachments: [],
     isInternalNote: false,
     createdAt: now(),
     ...extra,
   };
-  saveRecord('ticket_messages', message, undefined, actor !== 'system' && actor.role === 'admin');
+  saveRecord('ticket_messages', message, undefined, asAdmin);
 }
 
 function patchTicket(ticket: Ticket, patch: Partial<Ticket>, actor: Actor) {
@@ -75,14 +84,26 @@ export function createTicket(user: CrmUser, input: NewTicketInput): Ticket {
 }
 
 /** Admin edits from the properties panel, the inbox table, Kanban board, and quick peek drawer. */
-export function changeTicket(ticket: Ticket, patch: Partial<Pick<Ticket, 'status' | 'priority' | 'category' | 'tags'>>, actor: Actor) {
+export function changeTicket(
+  ticket: Ticket,
+  patch: Partial<Pick<Ticket, 'status' | 'priority' | 'category' | 'tags'>>,
+  actor: Actor,
+  options: { skipAuditLog?: boolean } = {},
+) {
   const statusChanged = patch.status && patch.status !== ticket.status;
   const priorityChanged = patch.priority && patch.priority !== ticket.priority;
+  const isAdmin = actor.role === 'admin';
   patchTicket(ticket, statusChanged && patch.status === 'solved' ? { ...patch, solvedAt: now() } : patch, actor);
 
   if (statusChanged && priorityChanged) {
-    postMessage(ticket.id, 'system', `${actor.name} mengubah status ke ${STATUS_LABEL[patch.status!]} dan prioritas ke ${PRIORITY_LABEL[patch.priority!]}.`);
-    if (actor.role === 'admin') {
+    postMessage(
+      ticket.id,
+      'system',
+      `${actor.name} mengubah status ke ${STATUS_LABEL[patch.status!]} dan prioritas ke ${PRIORITY_LABEL[patch.priority!]}.`,
+      {},
+      isAdmin,
+    );
+    if (isAdmin && !options.skipAuditLog) {
       logAuditEvent({
         actorId: actor.id,
         actorName: actor.name,
@@ -93,8 +114,8 @@ export function changeTicket(ticket: Ticket, patch: Partial<Pick<Ticket, 'status
       });
     }
   } else if (statusChanged) {
-    postMessage(ticket.id, 'system', `${actor.name} mengubah status ke ${STATUS_LABEL[patch.status!]}.`);
-    if (actor.role === 'admin') {
+    postMessage(ticket.id, 'system', `${actor.name} mengubah status ke ${STATUS_LABEL[patch.status!]}.`, {}, isAdmin);
+    if (isAdmin && !options.skipAuditLog) {
       logAuditEvent({
         actorId: actor.id,
         actorName: actor.name,
@@ -105,8 +126,8 @@ export function changeTicket(ticket: Ticket, patch: Partial<Pick<Ticket, 'status
       });
     }
   } else if (priorityChanged) {
-    postMessage(ticket.id, 'system', `${actor.name} mengubah prioritas ke ${PRIORITY_LABEL[patch.priority!]}.`);
-    if (actor.role === 'admin') {
+    postMessage(ticket.id, 'system', `${actor.name} mengubah prioritas ke ${PRIORITY_LABEL[patch.priority!]}.`, {}, isAdmin);
+    if (isAdmin && !options.skipAuditLog) {
       logAuditEvent({
         actorId: actor.id,
         actorName: actor.name,
@@ -134,7 +155,7 @@ export function assignTicket(
   const logMsg = assignee?.name
     ? `${actor.name} menugaskan tiket ke ${assignee.name}.`
     : `${actor.name} membatalkan penugasan tiket.`;
-  postMessage(ticket.id, 'system', logMsg);
+  postMessage(ticket.id, 'system', logMsg, {}, actor.role === 'admin');
   if (actor.role === 'admin') {
     logAuditEvent({
       actorId: actor.id,
@@ -173,7 +194,7 @@ export function solveTicket(ticket: Ticket, actor: Actor, resolution: string, at
   const cleanRes = sanitizeTicketInput(resolution);
   postMessage(ticket.id, actor, cleanRes, { attachments });
   patchTicket(ticket, { status: 'solved', solvedAt: now(), resolutionSummary: cleanRes }, actor);
-  postMessage(ticket.id, 'system', `${actor.name} menyelesaikan tiket ini.`);
+  postMessage(ticket.id, 'system', `${actor.name} menyelesaikan tiket ini.`, {}, actor.role === 'admin');
   if (actor.role === 'admin') {
     logAuditEvent({
       actorId: actor.id,

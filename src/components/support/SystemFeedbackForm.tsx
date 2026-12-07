@@ -109,7 +109,7 @@ export function SystemFeedbackForm() {
 
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 rounded bg-ink px-4 py-2 font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+            className="inline-flex items-center gap-1.5 rounded bg-ink px-4 py-2 font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
           >
             <Send className="h-3.5 w-3.5" />
             <span>Kirim Masukan</span>

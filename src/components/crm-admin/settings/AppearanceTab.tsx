@@ -1,17 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Layers, Moon, SlidersHorizontal, Sun } from 'lucide-react';
 import { useCrm } from '../../../context/CrmContext';
+import { useTheme } from '../../../context/ThemeContext';
 import { useToast } from '../../../context/ToastContext';
 
 export function AppearanceTab() {
   const { settings, updateSettings, t } = useCrm();
+  const { theme: activeTheme, setTheme: applyTheme } = useTheme();
   const toast = useToast();
 
-  const [theme, setTheme] = useState<'light' | 'dark' | 'system'>(settings.theme || 'light');
+  const [theme, setTheme] = useState<'light' | 'dark' | 'system'>(activeTheme);
   const [uiDensity, setUiDensity] = useState<'comfortable' | 'compact'>(settings.uiDensity || 'comfortable');
+
+  useEffect(() => {
+    setTheme(activeTheme);
+  }, [activeTheme]);
 
   const handleSaveAppearance = (e: React.FormEvent) => {
     e.preventDefault();
+    applyTheme(theme);
     updateSettings({
       ...settings,
       theme,
@@ -113,7 +120,7 @@ export function AppearanceTab() {
           <div className="pt-2">
             <button
               type="submit"
-              className="rounded bg-ink px-4 py-2 font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+              className="rounded bg-ink px-4 py-2 font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
             >
               {t('settings.saveChanges')}
             </button>

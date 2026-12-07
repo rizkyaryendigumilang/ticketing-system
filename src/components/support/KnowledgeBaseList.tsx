@@ -116,7 +116,7 @@ export function KnowledgeBaseList() {
               <button
                 type="button"
                 onClick={() => setSelectedArticle(null)}
-                className="rounded bg-ink px-4 py-1.5 font-semibold text-white shadow-xs hover:opacity-90"
+                className="rounded bg-ink px-4 py-1.5 font-semibold text-canvas shadow-xs hover:opacity-90"
               >
                 Tutup Panduan
               </button>

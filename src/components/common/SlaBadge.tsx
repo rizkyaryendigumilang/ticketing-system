@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
-import { computeTicketSla } from '../../services/crmLogic';
+import { computeTicketSla, formatDateTime } from '../../services/crmLogic';
+import { useCrm } from '../../context/CrmContext';
 import type { Ticket } from '../../types/crm';
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export function SlaBadge({ ticket, className = '', showIcon = true }: Props) {
+  const { settings, lang } = useCrm();
   const sla = computeTicketSla(ticket);
 
   let style = 'bg-subtle text-ink-muted border-line/80';
@@ -35,10 +37,12 @@ export function SlaBadge({ ticket, className = '', showIcon = true }: Props) {
       break;
   }
 
-  const deadlineFormatted = new Date(sla.deadline).toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const deadlineFormatted = formatDateTime(
+    sla.deadline,
+    settings.timezone || 'Asia/Jakarta',
+    lang === 'en' ? 'en-US' : 'id-ID',
+    { hour: '2-digit', minute: '2-digit' },
+  );
 
   return (
     <span

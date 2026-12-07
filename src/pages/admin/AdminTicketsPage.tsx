@@ -6,7 +6,7 @@ import { filterTickets, sortQueue } from '../../services/crmLogic';
 import { changeTicket } from '../../services/ticketCrmService';
 import { useCrm } from '../../context/CrmContext';
 import { useToast } from '../../context/ToastContext';
-import type { TicketPriority, TicketStatus } from '../../types/crm';
+import type { TicketCategory, TicketPriority, TicketStatus } from '../../types/crm';
 import { TicketInboxTable } from '../../components/crm-admin/TicketInboxTable';
 import { TicketKanbanBoard } from '../../components/crm-admin/TicketKanbanBoard';
 
@@ -23,41 +23,84 @@ export function AdminTicketsPage() {
   const [selectedStatus, setSelectedStatus] = useState<TicketStatus | 'active' | 'all'>(
     (searchParams.get('status') as TicketStatus | 'active' | 'all') ?? 'all',
   );
-  const [selectedPriority, setSelectedPriority] = useState<TicketPriority | 'all'>('all');
-  const [assignedFilter, setAssignedFilter] = useState<'all' | 'me' | 'unassigned'>('all');
+  const [selectedPriority, setSelectedPriority] = useState<TicketPriority | 'all'>(
+    (searchParams.get('priority') as TicketPriority | 'all') ?? 'all',
+  );
+  const [selectedCategory, setSelectedCategory] = useState<TicketCategory | 'all'>(
+    (searchParams.get('category') as TicketCategory | 'all') ?? 'all',
+  );
+  const [assignedFilter, setAssignedFilter] = useState<string>(searchParams.get('assigned') ?? 'all');
   const [searchQuery, setSearchQuery] = useState(
     searchParams.get('q') || searchParams.get('search') || '',
   );
 
   useEffect(() => {
-    const appParam = searchParams.get('app');
-    setSelectedApp(appParam ?? 'all');
-    const qParam = searchParams.get('q') || searchParams.get('search');
-    if (qParam !== null) {
-      setSearchQuery(qParam);
-    }
+    setViewMode(searchParams.get('view') === 'kanban' ? 'kanban' : 'table');
+    setSelectedApp(searchParams.get('app') ?? 'all');
+    setSelectedStatus((searchParams.get('status') as TicketStatus | 'active' | 'all') ?? 'all');
+    setSelectedPriority((searchParams.get('priority') as TicketPriority | 'all') ?? 'all');
+    setSelectedCategory((searchParams.get('category') as TicketCategory | 'all') ?? 'all');
+    setAssignedFilter(searchParams.get('assigned') ?? 'all');
+    setSearchQuery(searchParams.get('q') || searchParams.get('search') || '');
   }, [searchParams]);
+
+  const updateParam = (key: string, val: string, defaultVal = 'all') => {
+    const next = new URLSearchParams(searchParams);
+    if (!val || val === defaultVal) next.delete(key);
+    else next.set(key, val);
+    if (key === 'q') next.delete('search');
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleViewChange = (mode: 'table' | 'kanban') => {
+    setViewMode(mode);
+    updateParam('view', mode, 'table');
+  };
 
   const handleAppChange = (appId: string) => {
     setSelectedApp(appId);
-    const next = new URLSearchParams(searchParams);
-    if (appId === 'all') next.delete('app');
-    else next.set('app', appId);
-    setSearchParams(next, { replace: true });
+    updateParam('app', appId);
+  };
+
+  const handleStatusFilterChange = (status: TicketStatus | 'active' | 'all') => {
+    setSelectedStatus(status);
+    updateParam('status', status);
+  };
+
+  const handlePriorityChange = (priority: TicketPriority | 'all') => {
+    setSelectedPriority(priority);
+    updateParam('priority', priority);
+  };
+
+  const handleCategoryChange = (category: TicketCategory | 'all') => {
+    setSelectedCategory(category);
+    updateParam('category', category);
+  };
+
+  const handleAssignedChange = (assigned: string) => {
+    setAssignedFilter(assigned);
+    updateParam('assigned', assigned);
+  };
+
+  const handleSearchChange = (q: string) => {
+    setSearchQuery(q);
+    updateParam('q', q, '');
   };
 
   const handleStatusChange = (ticketId: string, status: TicketStatus) => {
     const ticket = data.tickets.find((t) => t.id === ticketId);
-    if (ticket) {
-      changeTicket(ticket, { status }, adminActor);
-      toast.success(`Tiket #${ticket.ticketNumber} → ${statusLabel(status)}`);
-    }
+    if (!ticket || ticket.status === status) return;
+    changeTicket(ticket, { status }, adminActor);
+    toast.success(`Tiket #${ticket.ticketNumber} → ${statusLabel(status)}`);
   };
 
   const kanbanTickets = sortQueue(
     filterTickets(data.tickets, {
       appId: selectedApp,
       priority: selectedPriority,
+      category: selectedCategory,
+      assignedFilter,
+      currentAdminId: adminActor.id,
       search: searchQuery,
       messages: data.messages,
     }),
@@ -74,7 +117,7 @@ export function AdminTicketsPage() {
         <div className="inline-flex rounded-xl border border-line bg-subtle/80 p-0.5 text-xs shadow-2xs">
           <button
             type="button"
-            onClick={() => setViewMode('table')}
+            onClick={() => handleViewChange('table')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition-all active:scale-95 ${
               viewMode === 'table'
                 ? 'bg-panel text-ink font-semibold shadow-xs'
@@ -86,7 +129,7 @@ export function AdminTicketsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setViewMode('kanban')}
+            onClick={() => handleViewChange('kanban')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition-all active:scale-95 ${
               viewMode === 'kanban'
                 ? 'bg-panel text-ink font-semibold shadow-xs'
@@ -106,13 +149,15 @@ export function AdminTicketsPage() {
           selectedApp={selectedApp}
           selectedStatus={selectedStatus}
           selectedPriority={selectedPriority}
+          selectedCategory={selectedCategory}
           assignedFilter={assignedFilter}
-          onAssignedFilterChange={setAssignedFilter}
+          onAssignedFilterChange={handleAssignedChange}
           searchQuery={searchQuery}
           onAppChange={handleAppChange}
-          onStatusChange={setSelectedStatus}
-          onPriorityChange={setSelectedPriority}
-          onSearchChange={setSearchQuery}
+          onStatusChange={handleStatusFilterChange}
+          onPriorityChange={handlePriorityChange}
+          onCategoryChange={handleCategoryChange}
+          onSearchChange={handleSearchChange}
           onTicketClick={(id) => navigate(`/admin/tickets/${id}`)}
           onQuickStatusChange={handleStatusChange}
         />

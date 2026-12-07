@@ -9,7 +9,7 @@ import {
   VPS_APPS,
 } from '../../config/vpsAppsConfig';
 import { downloadTicketsCsv, filterTickets, sortQueue, timeAgo } from '../../services/crmLogic';
-import type { Ticket, TicketMessage, TicketPriority, TicketStatus } from '../../types/crm';
+import type { Ticket, TicketCategory, TicketMessage, TicketPriority, TicketStatus } from '../../types/crm';
 import { AppBadge } from '../common/AppBadge';
 import { PriorityBadge } from '../common/PriorityBadge';
 import { StatusBadge } from '../common/StatusBadge';
@@ -24,12 +24,14 @@ interface Props {
   selectedApp: string;
   selectedStatus: TicketStatus | 'active' | 'all';
   selectedPriority: TicketPriority | 'all';
+  selectedCategory?: TicketCategory | 'all';
   searchQuery: string;
-  assignedFilter?: 'all' | 'me' | 'unassigned';
-  onAssignedFilterChange?: (filter: 'all' | 'me' | 'unassigned') => void;
+  assignedFilter?: string;
+  onAssignedFilterChange?: (filter: string) => void;
   onAppChange: (appId: string) => void;
   onStatusChange: (status: TicketStatus | 'active' | 'all') => void;
   onPriorityChange: (priority: TicketPriority | 'all') => void;
+  onCategoryChange?: (category: TicketCategory | 'all') => void;
   onSearchChange: (q: string) => void;
   onTicketClick: (ticketId: string) => void;
   onQuickStatusChange?: (ticketId: string, status: TicketStatus) => void;
@@ -41,12 +43,14 @@ export function TicketInboxTable({
   selectedApp,
   selectedStatus,
   selectedPriority,
+  selectedCategory = 'all',
   searchQuery,
   assignedFilter = 'all',
   onAssignedFilterChange,
   onAppChange,
   onStatusChange,
   onPriorityChange,
+  onCategoryChange,
   onSearchChange,
   onTicketClick,
   onQuickStatusChange,
@@ -65,12 +69,22 @@ export function TicketInboxTable({
       appId: selectedApp,
       status: selectedStatus,
       priority: selectedPriority,
+      category: selectedCategory,
       search: searchQuery,
       assignedFilter,
       currentAdminId: adminActor.id,
       messages,
     }),
   );
+
+  // Clamp keyboard selection whenever active filters shrink the filtered list
+  useEffect(() => {
+    setHighlightedIndex((prev) => {
+      if (filtered.length === 0) return -1;
+      if (prev >= filtered.length) return filtered.length - 1;
+      return prev;
+    });
+  }, [filtered.length]);
 
   // Keyboard navigation shortcuts: j (down), k (up), Enter (open), / (search)
   useEffect(() => {
@@ -114,26 +128,28 @@ export function TicketInboxTable({
   }, [filtered, highlightedIndex, onTicketClick]);
 
   const handleExportJson = () => {
-    const dataStr =
-      'data:text/json;charset=utf-8,' +
-      encodeURIComponent(JSON.stringify(filtered, null, 2));
+    const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
     const dlAnchor = document.createElement('a');
-    dlAnchor.setAttribute('href', dataStr);
-    dlAnchor.setAttribute(
-      'download',
-      `helpdesk-tickets-backup-${new Date().toISOString().slice(0, 10)}.json`,
-    );
+    dlAnchor.href = url;
+    dlAnchor.download = `helpdesk-tickets-backup-${new Date().toISOString().slice(0, 10)}.json`;
     dlAnchor.click();
+    URL.revokeObjectURL(url);
   };
 
   const handlePrintSummary = () => {
     window.print();
   };
 
+  const hasCustomAssignedFilter = Boolean(
+    assignedFilter && assignedFilter !== 'all' && assignedFilter !== 'me' && assignedFilter !== 'unassigned',
+  );
+
   const hasActiveFilter =
     selectedApp !== 'all' ||
     selectedStatus !== 'all' ||
     selectedPriority !== 'all' ||
+    selectedCategory !== 'all' ||
     searchQuery.trim() !== '' ||
     Boolean(assignedFilter && assignedFilter !== 'all');
 
@@ -141,6 +157,7 @@ export function TicketInboxTable({
     onAppChange('all');
     onStatusChange('all');
     onPriorityChange('all');
+    if (onCategoryChange) onCategoryChange('all');
     onSearchChange('');
     if (onAssignedFilterChange) onAssignedFilterChange('all');
   };
@@ -149,14 +166,14 @@ export function TicketInboxTable({
     <div className="rounded border border-line bg-panel overflow-hidden">
       {/* Assignment Filter Tabs */}
       {onAssignedFilterChange && (
-        <div className="flex items-center gap-1.5 border-b border-line bg-subtle/40 px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-subtle/40 px-3 py-2 text-xs">
           <span className="font-semibold text-ink-muted text-[11px] mr-1">Penugasan:</span>
           <button
             type="button"
             onClick={() => onAssignedFilterChange('all')}
             className={`rounded px-2.5 py-1 font-medium transition-colors ${
               assignedFilter === 'all'
-                ? 'bg-ink text-white shadow-xs'
+                ? 'bg-ink text-canvas shadow-xs'
                 : 'text-ink-muted hover:text-ink hover:bg-subtle'
             }`}
           >
@@ -167,7 +184,7 @@ export function TicketInboxTable({
             onClick={() => onAssignedFilterChange('me')}
             className={`rounded px-2.5 py-1 font-medium transition-colors ${
               assignedFilter === 'me'
-                ? 'bg-ink text-white shadow-xs'
+                ? 'bg-ink text-canvas shadow-xs'
                 : 'text-ink-muted hover:text-ink hover:bg-subtle'
             }`}
           >
@@ -178,12 +195,25 @@ export function TicketInboxTable({
             onClick={() => onAssignedFilterChange('unassigned')}
             className={`rounded px-2.5 py-1 font-medium transition-colors ${
               assignedFilter === 'unassigned'
-                ? 'bg-ink text-white shadow-xs'
+                ? 'bg-ink text-canvas shadow-xs'
                 : 'text-ink-muted hover:text-ink hover:bg-subtle'
             }`}
           >
             Belum Ditugaskan ({unassignedCount})
           </button>
+          {hasCustomAssignedFilter && (
+            <span className="inline-flex items-center gap-1 rounded bg-ink px-2.5 py-1 font-medium text-canvas shadow-xs">
+              Agen: {tickets.find((tk) => tk.assignedTo === assignedFilter)?.assignedToName ?? assignedFilter}
+              <button
+                type="button"
+                onClick={() => onAssignedFilterChange('all')}
+                className="ml-0.5 rounded-full hover:opacity-75"
+                title="Hapus filter agen"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          )}
         </div>
       )}
 
@@ -250,6 +280,21 @@ export function TicketInboxTable({
                 </option>
               ))}
             </select>
+
+            {onCategoryChange && (
+              <select
+                value={selectedCategory}
+                onChange={(e) => onCategoryChange(e.target.value as TicketCategory | 'all')}
+                className="rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs text-ink shadow-xs focus:border-ink focus:ring-2 focus:ring-ink/5 focus:outline-none transition-all"
+              >
+                <option value="all">Semua Kategori</option>
+                {(Object.keys(CATEGORY_LABEL) as TicketCategory[]).map((cat) => (
+                  <option key={cat} value={cat}>
+                    {categoryLabel(cat)}
+                  </option>
+                ))}
+              </select>
+            )}
 
             {hasActiveFilter && (
               <button

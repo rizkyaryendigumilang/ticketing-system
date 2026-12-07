@@ -53,7 +53,7 @@ export function TeamTab() {
         <button
           type="button"
           onClick={() => setInviteModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:opacity-95 active:scale-95 transition-all"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-xs font-semibold text-canvas shadow-xs hover:opacity-95 active:scale-95 transition-all"
         >
           <UserPlus className="h-3.5 w-3.5" />
           <span>Undang Anggota</span>

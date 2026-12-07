@@ -3,13 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { Copy, ExternalLink, KeyRound, Search, Users, Check } from 'lucide-react';
 import { VPS_APPS } from '../../../config/vpsAppsConfig';
 import { useCrm } from '../../../context/CrmContext';
-import { timeAgo } from '../../../services/crmLogic';
+import { createHandoffSignature, timeAgo } from '../../../services/crmLogic';
 import { AppBadge } from '../../common/AppBadge';
 import { useToast } from '../../../context/ToastContext';
 
 export function ContactsTab() {
-  const { data, t } = useCrm();
-  const navigate = useNavigate();
+  const { data, settings } = useCrm();
   const toast = useToast();
   const [selectedApp, setSelectedApp] = useState<string>('all');
   const [search, setSearch] = useState('');
@@ -40,11 +39,14 @@ export function ContactsTab() {
   const handleCopyKey = (key: string) => {
     navigator.clipboard.writeText(key);
     setCopiedId(key);
-    toast.success(`Composite ID disalin: ${key}`);
+    toast.success(`ID Komposit disalin: ${key}`);
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const getHandoffUrl = (c: (typeof contacts)[number]) => {
+  const handleOpenPortal = async (c: (typeof contacts)[number]) => {
+    const popup = window.open('about:blank', '_blank');
+    if (popup) popup.opener = null;
+
     const qs = new URLSearchParams({
       app: c.appId,
       uid: c.externalUid,
@@ -52,8 +54,21 @@ export function ContactsTab() {
       role: c.appRole,
       ...(c.lastSeenUrl ? { from_url: c.lastSeenUrl } : {}),
     });
+
+    if (settings.enforceHandoffSignatures && settings.handoffSecret) {
+      const ts = Math.floor(Date.now() / 1000);
+      const sig = await createHandoffSignature(c.appId, c.externalUid, ts, settings.handoffSecret);
+      qs.set('ts', String(ts));
+      qs.set('sig', sig);
+    }
+
     const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
-    return `${base}/handoff?${qs.toString()}`;
+    const targetUrl = `${base}/handoff?${qs.toString()}`;
+    if (popup) {
+      popup.location.href = targetUrl;
+    } else {
+      window.location.href = targetUrl;
+    }
   };
 
   return (
@@ -137,8 +152,8 @@ export function ContactsTab() {
             <tr>
               <th className="px-4 py-3">Pelapor</th>
               <th className="px-4 py-3">Aplikasi Asal</th>
-              <th className="px-4 py-3">Composite ID</th>
-              <th className="px-4 py-3">Role Aplikasi</th>
+              <th className="px-4 py-3">ID Komposit</th>
+              <th className="px-4 py-3">Peran Aplikasi</th>
               <th className="px-4 py-3">Aktivitas Terakhir</th>
               <th className="px-4 py-3 text-right">Aksi</th>
             </tr>
@@ -203,16 +218,15 @@ export function ContactsTab() {
                             {openCount} baru
                           </span>
                         )}
-                        <a
-                          href={getHandoffUrl(c)}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenPortal(c)}
                           className="inline-flex items-center gap-1 rounded-md border border-line bg-subtle px-2 py-1 text-[11px] font-semibold text-ink hover:bg-line transition-all active:scale-95"
                           title="Buka portal sebagai pelapor ini"
                         >
                           <span>Portal</span>
                           <ExternalLink className="h-3 w-3" />
-                        </a>
+                        </button>
                       </div>
                     </td>
                   </tr>

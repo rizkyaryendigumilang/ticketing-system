@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Edit3, X, Check, Power } from 'lucide-react';
 import { useCrm } from '../../context/CrmContext';
-import { getApp } from '../../config/vpsAppsConfig';
+import { VPS_APPS, getApp } from '../../config/vpsAppsConfig';
 
 interface Props {
   appId?: string;
@@ -75,18 +75,16 @@ export function BroadcastBannerWidget({ appId, isAdmin = false }: Props) {
               className="field !py-1 text-xs w-auto"
             >
               <option value="all">Semua Aplikasi Ekosistem (Global)</option>
-              <option value="snackloop">Snackloop-ERP</option>
-              <option value="recruiter">Recruiter</option>
-              <option value="kept">Kept Financial</option>
-              <option value="wedding">Wedding Planner</option>
-              <option value="life-planner">Life Planner</option>
-              <option value="ai-endurance">AI-Endurance</option>
-              <option value="diskon-bot">Diskon-Bot</option>
+              {VPS_APPS.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
             </select>
             <button
               type="button"
               onClick={handleSave}
-              className="inline-flex items-center gap-1 rounded bg-ink px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 active:scale-95 transition-transform"
+              className="inline-flex items-center gap-1 rounded bg-ink px-3 py-1.5 text-xs font-semibold text-canvas hover:opacity-90 active:scale-95 transition-transform"
             >
               <Check className="h-3 w-3" />
               Simpan & Siarkan
@@ -138,7 +136,12 @@ export function BroadcastBannerWidget({ appId, isAdmin = false }: Props) {
             <>
               <button
                 type="button"
-                onClick={() => setEditing(true)}
+                onClick={() => {
+                  setEditTitle(settings.maintenanceNoticeTitle || '');
+                  setEditMessage(settings.maintenanceNoticeMessage || '');
+                  setEditAppId(settings.maintenanceNoticeAppId || 'all');
+                  setEditing(true);
+                }}
                 className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200 hover:bg-amber-500/20 transition-colors"
                 title="Sunting Pengumuman"
               >

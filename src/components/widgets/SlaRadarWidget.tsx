@@ -95,7 +95,7 @@ export function SlaRadarWidget() {
             onClick={() => setFilterMode('all')}
             className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
               filterMode === 'all'
-                ? 'bg-ink text-white font-semibold'
+                ? 'bg-ink text-canvas font-semibold'
                 : 'text-ink-muted hover:bg-subtle'
             }`}
           >

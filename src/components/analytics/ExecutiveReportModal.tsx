@@ -1,8 +1,9 @@
 import React, { useEffect } from 'react';
 import { X, Printer, ShieldCheck, Award, Clock, CheckCircle2, TrendingUp, AlertCircle } from 'lucide-react';
-import { VPS_APPS } from '../../config/vpsAppsConfig';
+import { VPS_APPS, VPS_HOST } from '../../config/vpsAppsConfig';
 import type { Ticket } from '../../types/crm';
-import { computeTicketSla } from '../../services/crmLogic';
+import { computeTicketSla, formatDateTime } from '../../services/crmLogic';
+import { useCrm } from '../../context/CrmContext';
 
 interface Props {
   isOpen: boolean;
@@ -11,6 +12,18 @@ interface Props {
 }
 
 export function ExecutiveReportModal({ isOpen, onClose, tickets }: Props) {
+  const { settings, lang } = useCrm();
+
+  // Platform dismiss via Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const total = tickets.length;
@@ -28,24 +41,20 @@ export function ExecutiveReportModal({ isOpen, onClose, tickets }: Props) {
     ? (ratedTickets.reduce((sum, t) => sum + (t.satisfactionRating ?? 5), 0) / ratedTickets.length).toFixed(1)
     : '5.0';
 
-  const nowStr = new Date().toLocaleDateString('id-ID', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
+  const nowStr = formatDateTime(
+    new Date(),
+    settings.timezone || 'Asia/Jakarta',
+    lang === 'en' ? 'en-US' : 'id-ID',
+    {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    },
+  );
 
   const handlePrint = () => {
     window.print();
   };
-
-  // Platform dismiss via Escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
 
   return (
     <div
@@ -91,7 +100,7 @@ export function ExecutiveReportModal({ isOpen, onClose, tickets }: Props) {
           <div className="flex items-start justify-between border-b border-line pb-6">
             <div>
               <div className="flex items-center gap-2">
-                <div className="h-7 w-7 rounded-lg bg-ink flex items-center justify-center text-white font-bold text-sm">
+                <div className="h-7 w-7 rounded-lg bg-ink flex items-center justify-center text-canvas font-bold text-sm">
                   H
                 </div>
                 <h1 id="report-modal-title" className="text-xl font-bold tracking-tight text-ink">
@@ -199,7 +208,7 @@ export function ExecutiveReportModal({ isOpen, onClose, tickets }: Props) {
 
           {/* Document Sign-off Footer */}
           <div className="border-t border-line pt-6 flex items-center justify-between text-[11px] text-ink-muted">
-            <span>VPS Helpdesk CRM · Server Produksi 43.156.236.102</span>
+            <span>VPS Helpdesk CRM · Server Produksi {VPS_HOST}</span>
             <span>Dokumen digenerate secara otomatis oleh sistem</span>
           </div>
         </div>

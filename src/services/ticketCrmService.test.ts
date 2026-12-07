@@ -183,3 +183,26 @@ test('solveTicket and submitSatisfactionFeedback sanitize control characters fro
   const rated = getData().tickets.find((t) => t.id === ticket.id);
   assert.equal(rated?.satisfactionComment, 'Bagus sekali layanannya!');
 });
+
+test('replyToTicket fills fallback body for attachment-only replies and admin changeTicket marks system logs asAdmin', () => {
+  const ticket = getData().tickets[0];
+  replyToTicket(ticket, requesterActor, '   ', { attachments: ['data:image/png;base64,iVBOR'] });
+  const attMsg = getData().messages.find(
+    (m) => m.ticketId === ticket.id && m.senderId === requesterActor.id && (m.attachments?.length ?? 0) > 0,
+  );
+  assert.equal(attMsg?.body, '[Lampiran]');
+
+  const targetStatus = ticket.status === 'waiting_on_user' ? 'in_progress' : 'waiting_on_user';
+  changeTicket(ticket, { status: targetStatus }, adminActor);
+  const sysOp = getOutbox()
+    .slice()
+    .reverse()
+    .find(
+      (op) =>
+        op.collection === 'ticket_messages' &&
+        'senderRole' in op.item &&
+        op.item.senderRole === 'system' &&
+        op.item.body.includes('mengubah status ke'),
+    );
+  assert.equal(sysOp?.asAdmin, true);
+});

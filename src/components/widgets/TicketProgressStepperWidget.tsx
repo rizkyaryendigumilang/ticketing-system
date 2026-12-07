@@ -86,7 +86,9 @@ export function TicketProgressStepperWidget({ ticket, messages = [] }: Props) {
                 : 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20'
             }`}
           >
-            {isSolved
+            {ticket.status === 'closed'
+              ? 'Ditutup'
+              : isSolved
               ? 'Selesai / Terverifikasi'
               : isWaitingUser
               ? 'Menunggu Balasan Anda'
@@ -112,7 +114,7 @@ export function TicketProgressStepperWidget({ ticket, messages = [] }: Props) {
                     isDone
                       ? 'bg-emerald-600 text-white'
                       : isCurrent
-                      ? 'bg-ink text-white ring-4 ring-ink/10'
+                      ? 'bg-ink text-canvas ring-4 ring-ink/10'
                       : 'border border-line bg-subtle text-ink-faint'
                   }`}
                 >

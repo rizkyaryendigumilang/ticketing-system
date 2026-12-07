@@ -107,7 +107,7 @@ export function ReportsExportPanel({ tickets }: ReportsExportPanelProps) {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded bg-ink px-3 py-2 font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded bg-ink px-3 py-2 font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Ekspor CSV</span>

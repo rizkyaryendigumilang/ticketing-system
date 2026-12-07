@@ -51,20 +51,7 @@ export function CommandPalette({ open, onClose }: Props) {
     }
   }, [open]);
 
-  // Global Ctrl+K / Cmd+K listener
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (open) onClose();
-        else {
-          // Open handled by parent or toggle
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+  // Parent AdminCrmLayout handles the global Ctrl+K / Cmd+K shortcut
 
   const items: CommandItem[] = useMemo(() => {
     const list: CommandItem[] = [];

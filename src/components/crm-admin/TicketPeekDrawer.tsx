@@ -6,7 +6,7 @@ import { useCrm } from '../../context/CrmContext';
 import { AppBadge } from '../common/AppBadge';
 import { SlaBadge } from '../common/SlaBadge';
 import { changeTicket, replyToTicket } from '../../services/ticketCrmService';
-import { computeTicketSla } from '../../services/crmLogic';
+import { computeTicketSla, formatDateTime } from '../../services/crmLogic';
 import { useToast } from '../../context/ToastContext';
 
 interface TicketPeekDrawerProps {
@@ -15,7 +15,7 @@ interface TicketPeekDrawerProps {
 }
 
 export function TicketPeekDrawer({ ticket, onClose }: TicketPeekDrawerProps) {
-  const { adminActor, statusLabel, priorityLabel } = useCrm();
+  const { adminActor, statusLabel, priorityLabel, settings, lang } = useCrm();
   const toast = useToast();
   const [newTag, setNewTag] = useState('');
   const [quickNote, setQuickNote] = useState('');
@@ -264,7 +264,13 @@ export function TicketPeekDrawer({ ticket, onClose }: TicketPeekDrawerProps) {
         {/* Footer Actions */}
         <div className="p-4 border-t border-line/60 bg-canvas/30 flex items-center justify-between">
           <span className="text-[11px] text-ink-muted">
-            Dibuat {new Date(ticket.createdAt).toLocaleDateString('id-ID')}
+            Dibuat{' '}
+            {formatDateTime(
+              ticket.createdAt,
+              settings.timezone || 'Asia/Jakarta',
+              lang === 'en' ? 'en-US' : 'id-ID',
+              { day: 'numeric', month: 'short', year: 'numeric' },
+            )}
           </span>
           <Link
             to={`/admin/tickets/${ticket.id}`}

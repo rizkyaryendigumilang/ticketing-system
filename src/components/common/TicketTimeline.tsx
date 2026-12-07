@@ -32,7 +32,7 @@ export function TicketTimeline({ ticket, messages = [] }: Props) {
       <div className="mt-3.5 relative border-l border-line/80 pl-4 ml-2 space-y-4">
         {/* Milestone 1: Tiket Dibuat */}
         <div className="relative">
-          <span className="absolute -left-[21px] top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-ink text-white">
+          <span className="absolute -left-[21px] top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-ink text-canvas">
             <span className="h-1.5 w-1.5 rounded-full bg-white" />
           </span>
           <div>

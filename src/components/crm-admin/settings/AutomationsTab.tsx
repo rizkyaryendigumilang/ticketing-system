@@ -113,7 +113,7 @@ export function AutomationsTab() {
             Balasan dari pelapor pada tiket berstatus{' '}
             <strong className="text-ink">Menunggu Balasan</strong> atau{' '}
             <strong className="text-ink">Selesai</strong> otomatis membuka kembali tiket ke status{' '}
-            <strong className="text-ink">Diproses</strong>.
+            <strong className="text-ink">Baru</strong>.
           </li>
           <li>
             Tiket dengan status <strong className="text-ink">Ditutup</strong> tidak menerima tanggapan

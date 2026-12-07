@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, Copy, ExternalLink, HelpCircle, LifeBuoy, Play, Sparkles, Terminal } from 'lucide-react';
-import { DEMO_ACCOUNTS, VPS_APPS, getApp } from '../../config/vpsAppsConfig';
+import { DEMO_ACCOUNTS, VPS_APPS, VPS_ORIGIN, getApp } from '../../config/vpsAppsConfig';
 import { useToast } from '../../context/ToastContext';
 import { FloatingHelpdeskWidget } from '../../components/widgets/FloatingHelpdeskWidget';
 
@@ -17,9 +17,7 @@ export function IntegrationTabContent({ embedded = false }: { embedded?: boolean
   const [customUid, setCustomUid] = useState<string>('kasir_shift2');
   const [customName, setCustomName] = useState<string>('Budi (Kasir Shift 2)');
   const [customRole, setCustomRole] = useState<string>('Kasir Outlet');
-  const [customUrl, setCustomUrl] = useState<string>(
-    'https://43.156.236.102/snackloop/pos',
-  );
+  const [customUrl, setCustomUrl] = useState<string>(`${VPS_ORIGIN}/snackloop/pos`);
 
   const selectedApp = getApp(selectedAppId) ?? VPS_APPS[0];
   const origin =
@@ -212,7 +210,7 @@ function generateSecureHandoffUrl(appId, uid, name, role, fromUrl, secret = proc
                 <button
                   type="button"
                   onClick={() => handleSimulateDemo(demo)}
-                  className="mt-3.5 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-line-strong bg-panel px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-ink hover:text-white"
+                  className="mt-3.5 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-line-strong bg-panel px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-ink hover:text-canvas"
                 >
                   <Play className="h-3 w-3" />
                   Simulasi Klik Help ({demo.uid})
@@ -243,7 +241,7 @@ function generateSecureHandoffUrl(appId, uid, name, role, fromUrl, secret = proc
                 onClick={() => setSelectedAppId(app.id)}
                 className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   selectedAppId === app.id
-                    ? 'border border-ink bg-ink text-white font-semibold'
+                    ? 'border border-ink bg-ink text-canvas font-semibold'
                     : 'border border-line bg-canvas text-ink-muted hover:text-ink'
                 }`}
               >
@@ -497,7 +495,7 @@ function generateSecureHandoffUrl(appId, uid, name, role, fromUrl, secret = proc
           <div className="flex flex-col justify-end">
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 rounded bg-ink px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 shadow-sm transition-opacity"
+              className="inline-flex items-center justify-center gap-1.5 rounded bg-ink px-3 py-1.5 text-xs font-semibold text-canvas hover:opacity-90 shadow-sm transition-opacity"
             >
               <Terminal className="h-3.5 w-3.5" />
               Jalankan Handoff
@@ -529,7 +527,7 @@ function generateSecureHandoffUrl(appId, uid, name, role, fromUrl, secret = proc
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shadow-2xs transition-all active:scale-95 ${
               showWidgetPreview
                 ? 'bg-rose-600 text-white'
-                : 'bg-ink text-white hover:opacity-90'
+                : 'bg-ink text-canvas hover:opacity-90'
             }`}
           >
             <LifeBuoy className="h-3.5 w-3.5" />

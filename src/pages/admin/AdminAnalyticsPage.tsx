@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3, TrendingUp, Download, Printer } from 'lucide-react';
 import { useCrm } from '../../context/CrmContext';
-import { VPS_APPS } from '../../config/vpsAppsConfig';
+import { CATEGORY_LABEL, VPS_APPS } from '../../config/vpsAppsConfig';
+import type { TicketCategory } from '../../types/crm';
 import { computeTrendMetrics, computeTicketSla } from '../../services/crmLogic';
 import { AnalyticsKpiCards } from '../../components/analytics/AnalyticsKpiCards';
 import { TicketVolumeTrendChart } from '../../components/analytics/TicketVolumeTrendChart';
@@ -32,19 +33,24 @@ export function AdminAnalyticsPage() {
       : 100;
 
     // Average duration in hours for solved tickets
-    const solvedTickets = tickets.filter((t) => t.status === 'solved' || t.status === 'closed');
-    const totalHours = solvedTickets.reduce((acc, t) => {
-      const start = new Date(t.createdAt).getTime();
-      const end = t.solvedAt ? new Date(t.solvedAt).getTime() : new Date(t.updatedAt).getTime();
-      return acc + (end - start) / (1000 * 3600);
-    }, 0);
-    const avgHours = solvedTickets.length > 0 ? totalHours / solvedTickets.length : 1.2;
+    const calcAvgResolutionHours = (list: typeof tickets): number => {
+      const solved = list.filter((t) => t.status === 'solved' || t.status === 'closed');
+      if (solved.length === 0) return 0;
+      const total = solved.reduce((acc, t) => {
+        const start = Date.parse(t.createdAt);
+        const end = Date.parse(t.solvedAt || t.updatedAt || t.createdAt);
+        if (Number.isNaN(start) || Number.isNaN(end)) return acc;
+        return acc + Math.max(0, end - start) / (1000 * 3600);
+      }, 0);
+      return total / solved.length;
+    };
+    const avgHours = calcAvgResolutionHours(tickets);
 
     // CSAT metrics
     const ratedTickets = tickets.filter((t) => t.satisfactionRating != null);
     const csatAverage = ratedTickets.length > 0
-      ? ratedTickets.reduce((acc, t) => acc + (t.satisfactionRating ?? 5), 0) / ratedTickets.length
-      : 5.0;
+      ? ratedTickets.reduce((acc, t) => acc + (t.satisfactionRating ?? 0), 0) / ratedTickets.length
+      : 0;
 
     // Trends calculation for last 14 days
     const trends: TrendDataPoint[] = [];
@@ -71,16 +77,8 @@ export function AdminAnalyticsPage() {
       catMap.set(t.category, count + 1);
     });
 
-    const categoryLabels: Record<string, string> = {
-      bug_error: 'Bug / Error Fitur',
-      account_login: 'Akun & Akses Login',
-      data_transaction: 'Selisih Data / Transaksi',
-      feature_question: 'Pertanyaan Fitur',
-      other: 'Umum / Lainnya',
-    };
-
     const categories: CategoryMetric[] = Array.from(catMap.entries()).map(([cat, count]) => ({
-      category: categoryLabels[cat] || cat,
+      category: CATEGORY_LABEL[cat as TicketCategory] || cat,
       count,
       percentage: tickets.length > 0 ? Math.round((count / tickets.length) * 100) : 0,
     }));
@@ -94,7 +92,7 @@ export function AdminAnalyticsPage() {
         appName: app.name,
         ticketCount: appTickets.length,
         slaBreachedCount: appBreached,
-        avgResolutionHours: avgHours,
+        avgResolutionHours: calcAvgResolutionHours(appTickets),
       };
     });
 

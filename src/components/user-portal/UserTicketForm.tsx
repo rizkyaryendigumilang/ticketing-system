@@ -6,6 +6,7 @@ import {
   getApp,
   PRIORITY_LABEL,
   PRIORITY_ORDER,
+  VPS_ORIGIN,
 } from '../../config/vpsAppsConfig';
 import type { CrmUser, TicketCategory, TicketPriority } from '../../types/crm';
 import type { NewTicketInput } from '../../services/ticketCrmService';
@@ -336,7 +337,7 @@ export function UserTicketForm({ user, onSubmit, onCancel }: Props) {
           type="url"
           value={sourcePageUrl}
           onChange={(e) => setSourcePageUrl(e.target.value)}
-          placeholder="https://43.156.236.102/..."
+          placeholder={`${VPS_ORIGIN}/...`}
           className="mt-1.5 w-full rounded-lg border border-line bg-panel px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-faint shadow-xs focus:border-ink focus:ring-2 focus:ring-ink/5 focus:outline-none transition-all"
         />
       </div>

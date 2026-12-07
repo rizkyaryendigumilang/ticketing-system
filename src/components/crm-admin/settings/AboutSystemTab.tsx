@@ -1,7 +1,7 @@
 import React from 'react';
 import { Info } from 'lucide-react';
 import { useCrm } from '../../../context/CrmContext';
-import { VPS_APPS } from '../../../config/vpsAppsConfig';
+import { VPS_APPS, VPS_HOST } from '../../../config/vpsAppsConfig';
 
 export function AboutSystemTab() {
   const { t } = useCrm();
@@ -27,7 +27,7 @@ export function AboutSystemTab() {
 
             <div className="rounded border border-line bg-canvas p-3">
               <dt className="text-ink-muted">{t('settings.aboutVpsHost')}</dt>
-              <dd className="font-bold text-ink mt-0.5">43.156.236.102 (Port SSH 2222)</dd>
+              <dd className="font-bold text-ink mt-0.5">{VPS_HOST} (Port SSH 2222)</dd>
             </div>
 
             <div className="rounded border border-line bg-canvas p-3">

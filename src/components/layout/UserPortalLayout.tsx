@@ -145,7 +145,7 @@ export function UserPortalLayout() {
             ) : (
               <Link
                 to="/login"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:opacity-90 transition-all active:scale-[0.98]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3.5 py-1.5 text-xs font-semibold text-canvas shadow-xs hover:opacity-90 transition-all active:scale-[0.98]"
               >
                 {t('login.submit')}
               </Link>

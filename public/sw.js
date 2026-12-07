@@ -49,8 +49,11 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Bypass non-GET requests (e.g. POST / PUT / PATCH)
-  if (request.method !== 'GET') {
+  // Bypass non-HTTP(S) and non-GET requests (e.g. POST / PUT / PATCH / chrome-extension:)
+  if (
+    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+    request.method !== 'GET'
+  ) {
     return;
   }
 
@@ -58,14 +61,16 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.includes('/helpdesk-pb/') ||
     url.pathname.includes('/api/realtime') ||
-    url.pathname.includes(':8090') ||
-    url.pathname.includes(':8094')
+    url.pathname.startsWith('/api/') ||
+    url.port === '8090' ||
+    url.port === '8094' ||
+    request.headers.get('accept') === 'text/event-stream'
   ) {
     return;
   }
 
   // Google Fonts & Web Fonts: Cache-First (Hardware & Network friendly)
-  if (url.origin.includes('fonts.googleapis.com') || url.origin.includes('fonts.gstatic.com')) {
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
@@ -103,8 +108,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          if (response && response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
           return response;
         })
         .catch(async () => {
@@ -128,7 +135,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => cached);
+        .catch(() => cached || Response.error());
       return cached || fetchPromise;
     }),
   );

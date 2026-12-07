@@ -72,7 +72,7 @@ export function AnalyticsKpiCards({
         </div>
         <div className="mt-2.5 flex items-baseline gap-2">
           <span className="font-sans text-2xl font-bold tracking-tight text-ink tabular-nums">
-            {avgHours > 0 ? `${avgHours.toFixed(1)}j` : '< 1j'}
+            {avgHours > 0 ? (avgHours < 0.1 ? '< 0.1j' : `${avgHours.toFixed(1)}j`) : '—'}
           </span>
           <span className="text-xs text-ink-muted">rata-rata durasi</span>
         </div>
@@ -89,7 +89,7 @@ export function AnalyticsKpiCards({
         </div>
         <div className="mt-2.5 flex items-baseline gap-1.5">
           <span className="font-sans text-2xl font-bold tracking-tight text-ink tabular-nums">
-            {csatAverage > 0 ? csatAverage.toFixed(1) : '5.0'}
+            {csatCount > 0 ? csatAverage.toFixed(1) : '—'}
           </span>
           <span className="text-xs text-ink-muted tabular-nums">/ 5.0</span>
           <span className="text-xs text-ink-muted tabular-nums ml-1">

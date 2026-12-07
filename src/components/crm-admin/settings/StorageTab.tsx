@@ -20,6 +20,7 @@ import {
   generateLatestBackup,
   downloadBackupFile,
 } from '../../../services/backupSyncService';
+import { PB_URL } from '../../../services/pbClient';
 import { timeAgo } from '../../../services/crmLogic';
 
 export function StorageTab() {
@@ -43,7 +44,7 @@ export function StorageTab() {
       if (typeof localStorage !== 'undefined') {
         for (let i = 0; i < localStorage.length; i++) {
           const key = localStorage.key(i);
-          if (key && key.startsWith('vps-crm:')) {
+          if (key && (key.startsWith('vps-crm:') || key.startsWith('helpdesk_') || key.startsWith('vps_helpdesk_'))) {
             bytes += (localStorage.getItem(key)?.length || 0) * 2;
           }
         }
@@ -116,7 +117,9 @@ export function StorageTab() {
               />
               <span>{connection === 'online' ? 'Online' : 'Offline'}</span>
             </div>
-            <span className="text-[10px] text-ink-muted font-mono">127.0.0.1:8094</span>
+            <span className="text-[10px] text-ink-muted font-mono truncate block" title={PB_URL}>
+              {PB_URL}
+            </span>
           </div>
 
           <div className="rounded border border-line bg-canvas p-3">
@@ -299,7 +302,7 @@ export function StorageTab() {
               type="button"
               onClick={handleSyncAndDownload}
               disabled={syncing}
-              className="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 disabled:opacity-50 transition-all"
+              className="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-xs font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 disabled:opacity-50 transition-all"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
               <span>

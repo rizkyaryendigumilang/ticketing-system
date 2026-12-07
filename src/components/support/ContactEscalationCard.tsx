@@ -1,5 +1,6 @@
 import React from 'react';
 import { PhoneCall, ShieldAlert, Terminal, Mail, Server } from 'lucide-react';
+import { PB_PORT, VPS_HOST } from '../../config/vpsAppsConfig';
 
 export function ContactEscalationCard() {
   return (
@@ -18,7 +19,7 @@ export function ContactEscalationCard() {
             <Server className="h-4 w-4 text-blue-600" />
             <span>Host Server Produksi</span>
           </div>
-          <p className="font-mono text-[11px] text-ink">43.156.236.102</p>
+          <p className="font-mono text-[11px] text-ink">{VPS_HOST}</p>
           <p className="text-[10px] text-ink-muted">Port SSH: 2222 · User: ubuntu</p>
         </div>
 
@@ -36,7 +37,7 @@ export function ContactEscalationCard() {
             <Terminal className="h-4 w-4 text-amber-600" />
             <span>PocketBase Service</span>
           </div>
-          <p className="font-mono text-[11px] text-ink">127.0.0.1:8094</p>
+          <p className="font-mono text-[11px] text-ink">127.0.0.1:{PB_PORT}</p>
           <p className="text-[10px] text-ink-muted">Reverse proxy Caddy: /helpdesk-pb/</p>
         </div>
       </div>

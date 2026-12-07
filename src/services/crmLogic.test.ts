@@ -7,8 +7,11 @@ import {
   computeTrendMetrics,
   constantTimeCompare,
   createHandoffSignature,
+  escapeCsvCell,
   filterTickets,
+  formatDateTime,
   formatTicketsCsv,
+  isOriginAllowed,
   newId,
   nextTicketNumber,
   parseHandoff,
@@ -338,4 +341,62 @@ test('constantTimeCompare prevents timing leaks on signature validation', () => 
   assert.equal(constantTimeCompare('abcdef123456', 'abcdef123457'), false);
   assert.equal(constantTimeCompare('abcdef', 'abcdef123456'), false);
   assert.equal(constantTimeCompare('', ''), true);
+});
+
+test('filterTickets supports category and specific assigned agent ID or name', () => {
+  const tickets: Ticket[] = [
+    t('T1', 'open', 'low', '1', { category: 'bug_error', assignedTo: 'agent_1', assignedToName: 'Riko' }),
+    t('T2', 'open', 'low', '1', { category: 'account_login', assignedTo: 'agent_2', assignedToName: 'Dewi' }),
+    t('T3', 'open', 'low', '1', { category: 'bug_error', assignedTo: undefined }),
+  ];
+
+  const byCat = filterTickets(tickets, { category: 'bug_error' });
+  assert.deepEqual(byCat.map((x) => x.id), ['T1', 'T3']);
+
+  const byAgentId = filterTickets(tickets, { assignedFilter: 'agent_2' });
+  assert.deepEqual(byAgentId.map((x) => x.id), ['T2']);
+
+  const byAgentName = filterTickets(tickets, { assignedFilter: 'riko' });
+  assert.deepEqual(byAgentName.map((x) => x.id), ['T1']);
+});
+
+test('escapeCsvCell and formatTicketsCsv defend against spreadsheet formula injection', () => {
+  assert.equal(escapeCsvCell('=CMD("calc")'), `"'=CMD(""calc"")"`);
+  assert.equal(escapeCsvCell('+1+1'), `"'${'+1+1'}"`);
+  assert.equal(escapeCsvCell('-2+3'), `"'-2+3"`);
+  assert.equal(escapeCsvCell('@SUM(A1:A2)'), `"'@SUM(A1:A2)"`);
+  assert.equal(escapeCsvCell('\t1+1'), `"'\t1+1"`);
+
+  const list = [
+    t('SNK-999', 'open', 'low', '2026-11-10', {
+      subject: '=HYPERLINK("http://evil.example","Klik")',
+      requesterName: '+62812345678',
+    }),
+  ];
+  const csv = formatTicketsCsv(list);
+  assert.ok(csv.includes(`"'=HYPERLINK(""http://evil.example"",""Klik"")"`));
+  assert.ok(csv.includes(`"'+62812345678"`));
+});
+
+test('isOriginAllowed, custom handoff maxAgeSeconds, and formatDateTime work cleanly', async () => {
+  assert.equal(isOriginAllowed('https://43.156.236.102/snackloop', ['http://43.156.236.102']), false);
+  assert.equal(isOriginAllowed('https://43.156.236.102/snackloop', ['https://43.156.236.102/']), true);
+  assert.equal(isOriginAllowed('https://evil.example/a', ['*']), true);
+  assert.equal(isOriginAllowed('javascript:alert(1)', ['https://43.156.236.102']), false);
+  assert.equal(isOriginAllowed(undefined, ['https://43.156.236.102']), true);
+
+  const now = 1700000000;
+  const sig = await createHandoffSignature('snackloop', 'u1', now - 120, 'sec');
+  const params = new URLSearchParams({ app: 'snackloop', uid: 'u1', ts: String(now - 120), sig });
+  const expiredWithOneMin = await verifyHandoffSignature(params, 'sec', now, 60);
+  assert.equal(expiredWithOneMin.valid, false);
+  assert.ok(expiredWithOneMin.reason?.includes('1 menit'));
+  const validWithFiveMin = await verifyHandoffSignature(params, 'sec', now, 300);
+  assert.equal(validWithFiveMin.valid, true);
+
+  const wib = formatDateTime('2026-12-07T00:30:00.000Z', 'Asia/Jakarta', 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const utc = formatDateTime('2026-12-07T00:30:00.000Z', 'UTC', 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+  assert.notEqual(wib, utc);
+  assert.equal(formatDateTime('invalid-date', 'Invalid/Zone'), '-');
+  assert.notEqual(formatDateTime('2026-12-07T00:30:00.000Z', 'Invalid/Zone'), '-');
 });

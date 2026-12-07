@@ -103,7 +103,7 @@
 
   /* Primary solid button */
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-xs sm:text-sm font-medium text-white shadow-xs hover:bg-ink/90 active:scale-[0.98] transition-[color,background-color,opacity,transform] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-xs sm:text-sm font-medium text-canvas shadow-xs hover:bg-ink/90 active:scale-[0.98] transition-[color,background-color,opacity,transform] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
   }
 
   /* Elevated card panel with multi-layer ambient shadow */
@@ -164,4 +164,24 @@
   .safe-top {
     padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
   }
+}
+
+/* Global UI Density Toggle ("comfortable" vs "compact") */
+html[data-density="compact"] .panel {
+  border-radius: 0.5rem;
+}
+html[data-density="compact"] .field {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+  font-size: 0.75rem;
+}
+html[data-density="compact"] .btn,
+html[data-density="compact"] .btn-primary {
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+}
+html[data-density="compact"] table th,
+html[data-density="compact"] table td {
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
 }

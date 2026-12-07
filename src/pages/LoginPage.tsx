@@ -3,23 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
-  Check,
-  CheckCircle2,
-  Crown,
   ExternalLink,
   Eye,
   EyeOff,
-  Fingerprint,
-  Globe,
   KeyRound,
   LifeBuoy,
   Loader2,
   Lock,
-  Mail,
-  Phone,
   Server,
   ShieldCheck,
-  Sparkles,
   User,
   X,
 } from 'lucide-react';
@@ -28,11 +20,12 @@ import { useCrm } from '../context/CrmContext';
 import { useToast } from '../context/ToastContext';
 
 export function LoginPage() {
-  const { loginAdmin, handoff, data, connection, t } = useCrm();
+  const { loginAdmin, handoff, connection, settings, t } = useCrm();
   const toast = useToast();
   const navigate = useNavigate();
+  const adminHome = settings.defaultView === 'tickets' ? '/admin/tickets' : '/admin';
 
-  // Komponen 1: Form Utama
+  // Form Utama Superadmin
   const [identity, setIdentity] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -40,16 +33,11 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Komponen 2 & 5: Modals State
+  // Modals State
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
-  const [forgotIdentity, setForgotIdentity] = useState('');
-  const [forgotSubmitted, setForgotSubmitted] = useState(false);
-  const [forgotLoading, setForgotLoading] = useState(false);
-
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [regName, setRegName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
+  const [regUid, setRegUid] = useState('');
   const [regApp, setRegApp] = useState('snackloop');
   const [regLoading, setRegLoading] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
@@ -65,25 +53,38 @@ export function LoginPage() {
       if (savedRemember && savedIdentity) {
         setIdentity(savedIdentity);
         setRememberMe(true);
-      } else {
-        // Default prefill with Superadmin for developer convenience
+      } else if (connection === 'offline') {
         setIdentity(DEMO_ADMIN.email);
         setPassword(DEMO_ADMIN.password);
       }
     } catch {
-      setIdentity(DEMO_ADMIN.email);
-      setPassword(DEMO_ADMIN.password);
+      // Ignore storage read failure
     }
-  }, []);
+  }, [connection]);
 
-  // Handle Login Utama (Submit / Login CTA)
+  useEffect(() => {
+    const hasModal = isForgotPasswordOpen || isRegisterOpen || isVpsSsoOpen || activeLegalModal !== null;
+    if (!hasModal) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsForgotPasswordOpen(false);
+        setIsRegisterOpen(false);
+        setIsVpsSsoOpen(false);
+        setActiveLegalModal(null);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isForgotPasswordOpen, isRegisterOpen, isVpsSsoOpen, activeLegalModal]);
+
+  // Autentikasi Superadmin PocketBase (atau demo offline khusus admin@crm.local)
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
     const cleanIdentity = identity.trim();
     if (!cleanIdentity) {
-      setError('Mohon masukkan Email, Username, atau Nomor Telepon Anda.');
+      setError('Mohon masukkan email akun Superadmin Anda.');
       return;
     }
     if (!password) {
@@ -93,7 +94,6 @@ export function LoginPage() {
 
     setLoading(true);
 
-    // Save or clear Remember Me
     try {
       if (rememberMe) {
         localStorage.setItem('vps-crm:remember-me', 'true');
@@ -107,80 +107,31 @@ export function LoginPage() {
     }
 
     try {
-      // 1. Cek apakah login sebagai Superadmin (email superadmin)
-      if (cleanIdentity.toLowerCase() === DEMO_ADMIN.email.toLowerCase() || cleanIdentity.toLowerCase().includes('admin')) {
-        await loginAdmin(cleanIdentity, password);
-        toast.success('Berhasil masuk sebagai Superadmin VPS.');
-        navigate('/admin');
-        return;
-      }
-
-      // 2. Cek apakah login sebagai Pelapor Terdaftar di ekosistem
-      const existingUser = data.users.find(
-        (u) =>
-          u.email?.toLowerCase() === cleanIdentity.toLowerCase() ||
-          u.externalUid?.toLowerCase() === cleanIdentity.toLowerCase() ||
-          u.name.toLowerCase() === cleanIdentity.toLowerCase(),
-      );
-
-      if (existingUser) {
-        await handoff({
-          app: existingUser.appId,
-          uid: existingUser.externalUid,
-          name: existingUser.name,
-          role: existingUser.appRole,
-          fromUrl: existingUser.lastSeenUrl,
-        });
-        toast.success(`Selamat datang kembali, ${existingUser.name}!`);
-        navigate('/portal');
-        return;
-      }
-
-      // 3. Fallback: coba autentikasi superadmin PocketBase
       await loginAdmin(cleanIdentity, password);
-      toast.success('Berhasil masuk.');
-      navigate('/admin');
+      toast.success('Berhasil masuk sebagai Superadmin Helpdesk.');
+      navigate(adminHome);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Email atau kata sandi tidak sesuai. Silakan periksa kembali.',
+          : 'Email atau kata sandi Superadmin tidak sesuai.',
       );
     } finally {
       setLoading(false);
     }
   };
 
-  // Prefill Superadmin Demo Helper
-  const handlePrefillAdmin = () => {
-    setIdentity(DEMO_ADMIN.email);
-    setPassword(DEMO_ADMIN.password);
-    setError(null);
-    toast.info('Akun admin demo terisi otomatis.');
-  };
-
-  // Komponen 2: Alur Lupa Kata Sandi
-  const handleForgotPasswordSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!forgotIdentity.trim()) return;
-    setForgotLoading(true);
-    setTimeout(() => {
-      setForgotLoading(false);
-      setForgotSubmitted(true);
-    }, 700);
-  };
-
-  // Komponen 2: Alur Pendaftaran Baru
+  // Masuk Portal Pelapor via ID Ekosistem (tanpa kata sandi terpisah)
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
-    if (!regName.trim() || !regEmail.trim() || !regPassword) {
-      setRegError('Seluruh kolom pendaftaran wajib diisi.');
+    if (!regName.trim() || !regUid.trim()) {
+      setRegError('Nama lengkap dan ID/Email pelapor wajib diisi.');
       return;
     }
     setRegLoading(true);
     try {
-      const cleanUid = regEmail.trim().toLowerCase();
+      const cleanUid = regUid.trim().toLowerCase();
       const app = getApp(regApp);
       await handoff({
         app: regApp,
@@ -189,52 +140,14 @@ export function LoginPage() {
         role: 'Pelapor Terdaftar',
         fromUrl: app?.appUrl,
       });
-      toast.success(`Akun pelapor berhasil dibuat untuk ${regName.trim()}!`);
+      toast.success(`Sesi portal dibuka untuk ${regName.trim()}.`);
       setIsRegisterOpen(false);
       navigate('/portal');
     } catch (err) {
-      setRegError(err instanceof Error ? err.message : 'Gagal mendaftarkan akun.');
+      setRegError(err instanceof Error ? err.message : 'Gagal membuka portal pelapor.');
     } finally {
       setRegLoading(false);
     }
-  };
-
-  // Komponen 3: Autentikasi Biometrik / Passkey Modern
-  const handleBiometricAuth = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      if (typeof window !== 'undefined' && window.PublicKeyCredential) {
-        // Simulasi verifikasi WebAuthn / Passkey
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        await loginAdmin(DEMO_ADMIN.email, DEMO_ADMIN.password);
-        toast.success('Autentikasi Biometrik / Passkey berhasil diverifikasi.');
-        navigate('/admin');
-      } else {
-        toast.info('Perangkat ini belum mendukung WebAuthn / Passkey biometrik bawaan.');
-        setError('Autentikasi biometrik tidak didukung browser ini. Silakan gunakan kata sandi.');
-      }
-    } catch (err) {
-      setError('Verifikasi biometrik dibatalkan atau tidak dikenali.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Komponen 3: Social Login Simulasi (Google, Microsoft, GitHub)
-  const handleSocialLogin = (provider: 'Google' | 'Microsoft' | 'GitHub') => {
-    setLoading(true);
-    toast.info(`Menghubungkan ke penyedia identitas ${provider}...`);
-    setTimeout(async () => {
-      setLoading(false);
-      try {
-        await loginAdmin(DEMO_ADMIN.email, DEMO_ADMIN.password);
-        toast.success(`Berhasil masuk via SSO ${provider}.`);
-        navigate('/admin');
-      } catch {
-        setError(`Gagal menghubungkan sesi ${provider}.`);
-      }
-    }, 800);
   };
 
   // Handoff Cepat ke 7 Aplikasi VPS
@@ -249,18 +162,18 @@ export function LoginPage() {
         from_url: demo.fromUrl ?? '',
       });
       navigate(`/handoff?${qs.toString()}`);
-    } catch (err) {
+    } catch {
       toast.error('Gagal memproses handoff aplikasi.');
     }
   };
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col justify-between selection:bg-ink selection:text-white">
+    <div className="min-h-screen bg-canvas text-ink flex flex-col justify-between selection:bg-ink selection:text-canvas">
       {/* 5. Komponen Pendukung: Brand Header Bar */}
       <header className="border-b border-line bg-panel/80 backdrop-blur px-4 py-3 sm:px-6">
         <div className="mx-auto flex max-w-6xl items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-ink text-white shadow-sm">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-ink text-canvas shadow-sm">
               <LifeBuoy className="h-5 w-5" />
             </div>
             <div>
@@ -371,11 +284,7 @@ export function LoginPage() {
                   {/* 2. Komponen Bantuan: Tautan Lupa Kata Sandi */}
                   <button
                     type="button"
-                    onClick={() => {
-                      setForgotIdentity(identity);
-                      setForgotSubmitted(false);
-                      setIsForgotPasswordOpen(true);
-                    }}
+                    onClick={() => setIsForgotPasswordOpen(true)}
                     className="text-xs text-ink-muted hover:text-ink underline transition-colors"
                   >
                     {t('login.forgotPassword')}
@@ -428,11 +337,11 @@ export function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-ink py-2.5 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-ink/90 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-ink py-2.5 px-4 text-xs sm:text-sm font-semibold text-canvas hover:bg-ink/90 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
               >
                 {loading ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin text-white" />
+                    <Loader2 className="h-4 w-4 animate-spin text-canvas" />
                     <span>{t('login.loggingIn')}</span>
                   </>
                 ) : (
@@ -444,7 +353,7 @@ export function LoginPage() {
               </button>
             </form>
 
-            {/* 3. Komponen Alternatif & Keamanan Modern */}
+            {/* Akses Cepat Portal Pelapor via Handoff */}
             <div className="mt-6">
               <div className="relative">
                 <div className="absolute inset-0 flex items-center">
@@ -452,103 +361,28 @@ export function LoginPage() {
                 </div>
                 <div className="relative flex justify-center text-xs uppercase">
                   <span className="bg-panel px-2 text-ink-faint font-medium">
-                    atau
+                    Akses Portal Pelapor
                   </span>
                 </div>
               </div>
 
-              {/* Login Sosial (Google, Microsoft, GitHub) */}
-              <div className="mt-4 grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleSocialLogin('Google')}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-panel p-2 text-xs font-medium text-ink hover:bg-subtle hover:border-line-strong active:scale-95 transition-all disabled:opacity-50"
-                  title="Masuk dengan Akun Google"
-                >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24">
-                    <path
-                      fill="#4285F4"
-                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                    />
-                  </svg>
-                  <span className="hidden sm:inline">Google</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleSocialLogin('Microsoft')}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-panel p-2 text-xs font-medium text-ink hover:bg-subtle hover:border-line-strong active:scale-95 transition-all disabled:opacity-50"
-                  title="Masuk dengan Akun Microsoft"
-                >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24">
-                    <path fill="#F25022" d="M1 1h10v10H1z" />
-                    <path fill="#00A4EF" d="M1 13h10v10H1z" />
-                    <path fill="#7FBA00" d="M13 1h10v10H13z" />
-                    <path fill="#FFB900" d="M13 13h10v10H13z" />
-                  </svg>
-                  <span className="hidden sm:inline">Microsoft</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleSocialLogin('GitHub')}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-panel p-2 text-xs font-medium text-ink hover:bg-subtle hover:border-line-strong active:scale-95 transition-all disabled:opacity-50"
-                  title="Masuk dengan Akun GitHub"
-                >
-                  <svg className="h-4 w-4 fill-current" viewBox="0 0 24 24">
-                    <path
-                      fillRule="evenodd"
-                      clipRule="evenodd"
-                      d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
-                    />
-                  </svg>
-                  <span className="hidden sm:inline">GitHub</span>
-                </button>
-              </div>
-
-              {/* Autentikasi Biometrik / Passkey & SSO Ekosistem VPS */}
-              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={handleBiometricAuth}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-subtle/80 px-3 py-2 text-xs font-medium text-ink hover:bg-subtle hover:border-line-strong active:scale-[0.98] transition-all disabled:opacity-50"
-                >
-                  <Fingerprint className="h-4 w-4 text-ink-muted" />
-                  <span>Passkey / Biometrik</span>
-                </button>
-
+              <div className="mt-3">
                 <button
                   type="button"
                   disabled={loading}
                   onClick={() => setIsVpsSsoOpen(true)}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-subtle/80 px-3 py-2 text-xs font-medium text-ink hover:bg-subtle hover:border-line-strong active:scale-[0.98] transition-all disabled:opacity-50"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-subtle/80 px-3 py-2.5 text-xs font-medium text-ink hover:bg-subtle hover:border-line-strong active:scale-[0.98] transition-all disabled:opacity-50"
                 >
                   <Server className="h-4 w-4 text-ink-muted" />
-                  <span>SSO 7 Aplikasi VPS</span>
+                  <span>Simulasi Handoff 7 Aplikasi VPS</span>
                 </button>
               </div>
             </div>
 
-            {/* 2. Komponen Bantuan: Tautan Pendaftaran (Sign Up / Register) */}
-            <div className="mt-6 border-t border-line pt-4 text-center">
+            {/* Pendaftaran Identitas Pelapor */}
+            <div className="mt-5 border-t border-line pt-4 text-center">
               <p className="text-xs text-ink-muted">
-                Belum memiliki akun pelapor?{' '}
+                Masuk langsung sebagai pelapor?{' '}
                 <button
                   type="button"
                   onClick={() => {
@@ -557,7 +391,7 @@ export function LoginPage() {
                   }}
                   className="font-semibold text-ink hover:underline transition-colors"
                 >
-                  Daftar Akun Baru
+                  Buka Portal Pelapor
                 </button>
               </p>
             </div>
@@ -565,7 +399,7 @@ export function LoginPage() {
         </div>
       </main>
 
-      {/* 5. Komponen Pendukung: Legal & Help Footer */}
+      {/* Legal & SSO Footer */}
       <footer className="border-t border-line bg-panel/60 py-4 px-4 sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-col sm:flex-row items-center justify-between gap-3 text-xs text-ink-muted">
           <p>© 2026 Helpdesk App. Hak cipta dilindungi.</p>
@@ -586,29 +420,30 @@ export function LoginPage() {
               Syarat &amp; Ketentuan
             </button>
             <span className="text-line">•</span>
-            <a
-              href="https://43.156.236.102/helpdesk/docs"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 hover:text-ink transition-colors"
+            <button
+              type="button"
+              onClick={() => setIsVpsSsoOpen(true)}
+              className="inline-flex items-center gap-1 hover:text-ink underline transition-colors"
             >
-              <span>Dokumentasi API</span>
-              <ExternalLink className="h-3 w-3" />
-            </a>
+              <span>Panduan SSO Handoff</span>
+            </button>
           </div>
         </div>
       </footer>
 
-      {/* ======================================================== */}
-      {/* MODAL 1: LUPA KATA SANDI (FORGOT PASSWORD)              */}
-      {/* ======================================================== */}
+      {/* MODAL 1: PEMULIHAN KATA SANDI SUPERUSER */}
       {isForgotPasswordOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="w-full max-w-md rounded-xl border border-line bg-panel p-6 shadow-xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pemulihan Kata Sandi Superadmin"
+            className="w-full max-w-md rounded-xl border border-line bg-panel p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between border-b border-line pb-3">
               <div className="flex items-center gap-2">
                 <KeyRound className="h-4 w-4 text-ink" />
-                <h2 className="text-sm font-bold text-ink">Pemulihan Kata Sandi Akun</h2>
+                <h2 className="text-sm font-bold text-ink">Pemulihan Kata Sandi Superadmin</h2>
               </div>
               <button
                 type="button"
@@ -619,93 +454,43 @@ export function LoginPage() {
               </button>
             </div>
 
-            {forgotSubmitted ? (
-              <div className="mt-4 text-center py-4">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                  <CheckCircle2 className="h-6 w-6" />
-                </div>
-                <h3 className="mt-3 text-sm font-bold text-ink">Instruksi Pemulihan Dikirim</h3>
-                <p className="mt-1 text-xs text-ink-muted leading-relaxed px-4">
-                  {forgotIdentity.toLowerCase() === DEMO_ADMIN.email.toLowerCase() ? (
-                    <>
-                      Untuk akun Superadmin PocketBase VPS, Anda dapat mereset kata sandi melalui SSH:
-                      <code className="mt-2 block rounded bg-subtle p-2 font-mono text-[11px] text-ink text-left">
-                        ./pocketbase superuser upsert admin@crm.local &quot;PasswordBaru&quot;
-                      </code>
-                    </>
-                  ) : (
-                    <>
-                      Tautan pengaturan ulang kata sandi telah dikirimkan ke{' '}
-                      <span className="font-semibold text-ink">{forgotIdentity}</span>. Silakan
-                      periksa kotak masuk email atau SMS Anda.
-                    </>
-                  )}
-                </p>
+            <div className="mt-4 space-y-3 text-xs text-ink-muted leading-relaxed">
+              <p>
+                Akun Superadmin dikelola langsung oleh layanan PocketBase di server VPS. Untuk menyetel ulang kata sandi, jalankan perintah berikut melalui SSH server:
+              </p>
+              <code className="block rounded-lg border border-line bg-subtle p-3 font-mono text-[11px] text-ink">
+                ./pocketbase superuser upsert admin@crm.local &quot;PasswordBaru&quot;
+              </code>
+              <p>
+                Jika Anda adalah pelapor dari aplikasi ekosistem, tidak diperlukan kata sandi khusus—cukup tekan tombol Bantuan di aplikasi asal Anda.
+              </p>
+              <div className="flex justify-end pt-2">
                 <button
                   type="button"
                   onClick={() => setIsForgotPasswordOpen(false)}
-                  className="mt-5 inline-flex items-center justify-center rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-white hover:bg-ink/90"
+                  className="inline-flex items-center justify-center rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-canvas hover:bg-ink/90"
                 >
-                  Kembali ke Halaman Masuk
+                  Tutup
                 </button>
               </div>
-            ) : (
-              <form onSubmit={handleForgotPasswordSubmit} className="mt-4 space-y-3.5">
-                <p className="text-xs text-ink-muted">
-                  Masukkan alamat email atau nomor telepon yang terdaftar. Kami akan mengirimkan
-                  tautan untuk mengatur ulang kata sandi Anda.
-                </p>
-                <div>
-                  <label htmlFor="forgot-identity" className="block text-xs font-medium text-ink">
-                    Email atau No. Telepon
-                  </label>
-                  <input
-                    id="forgot-identity"
-                    type="text"
-                    required
-                    value={forgotIdentity}
-                    onChange={(e) => setForgotIdentity(e.target.value)}
-                    placeholder="nama@domain.com atau +6281..."
-                    className="mt-1 w-full rounded-lg border border-line bg-panel px-3 py-2 text-xs text-ink focus:border-ink focus:outline-none"
-                  />
-                </div>
-                <div className="flex items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsForgotPasswordOpen(false)}
-                    className="rounded-lg border border-line px-3 py-2 text-xs font-medium text-ink hover:bg-subtle"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={forgotLoading}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-white hover:bg-ink/90 disabled:opacity-50"
-                  >
-                    {forgotLoading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Mail className="h-3.5 w-3.5" />
-                    )}
-                    <span>Kirim Tautan Pemulihan</span>
-                  </button>
-                </div>
-              </form>
-            )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* ======================================================== */}
-      {/* MODAL 2: PENDAFTARAN AKUN (SIGN UP / REGISTER)          */}
-      {/* ======================================================== */}
+      {/* MODAL 2: AKSES PORTAL PELAPOR */}
       {isRegisterOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="w-full max-w-md rounded-xl border border-line bg-panel p-6 shadow-xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Masuk Portal Pelapor"
+            className="w-full max-w-md rounded-xl border border-line bg-panel p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between border-b border-line pb-3">
               <div className="flex items-center gap-2">
                 <User className="h-4 w-4 text-ink" />
-                <h2 className="text-sm font-bold text-ink">Pendaftaran Akun Pelapor Baru</h2>
+                <h2 className="text-sm font-bold text-ink">Buka Portal Pelapor</h2>
               </div>
               <button
                 type="button"
@@ -740,16 +525,16 @@ export function LoginPage() {
               </div>
 
               <div>
-                <label htmlFor="reg-email" className="block text-xs font-medium text-ink">
-                  Email atau No. Telepon
+                <label htmlFor="reg-uid" className="block text-xs font-medium text-ink">
+                  ID Pengguna atau Email Aplikasi
                 </label>
                 <input
-                  id="reg-email"
+                  id="reg-uid"
                   type="text"
                   required
-                  value={regEmail}
-                  onChange={(e) => setRegEmail(e.target.value)}
-                  placeholder="budi@example.com"
+                  value={regUid}
+                  onChange={(e) => setRegUid(e.target.value)}
+                  placeholder="budi@example.com atau staff1"
                   className="mt-1 w-full rounded-lg border border-line bg-panel px-3 py-2 text-xs text-ink focus:border-ink focus:outline-none"
                 />
               </div>
@@ -772,24 +557,9 @@ export function LoginPage() {
                 </select>
               </div>
 
-              <div>
-                <label htmlFor="reg-pass" className="block text-xs font-medium text-ink">
-                  Buat Kata Sandi
-                </label>
-                <input
-                  id="reg-pass"
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                  value={regPassword}
-                  onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="Minimal 8 karakter"
-                  className="mt-1 w-full rounded-lg border border-line bg-panel px-3 py-2 text-xs text-ink focus:border-ink focus:outline-none"
-                />
-              </div>
-
               <div className="rounded-lg bg-subtle p-2.5 text-[11px] text-ink-muted">
-                <span className="font-semibold text-ink">Pendaftaran Otomatis:</span> Akun pelapor juga terdaftar otomatis saat Anda menekan tombol Bantuan pada aplikasi ekosistem.
+                <span className="font-semibold text-ink">Identitas SSO Komposit:</span> Akun pelapor tidak memerlukan kata sandi terpisah—riwayat tiket otomatis dihubungkan menggunakan{' '}
+                <code className="font-mono text-ink">{'{app}:{uid}'}</code>.
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -803,10 +573,10 @@ export function LoginPage() {
                 <button
                   type="submit"
                   disabled={regLoading}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-white hover:bg-ink/90 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-canvas hover:bg-ink/90 disabled:opacity-50"
                 >
                   {regLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>Daftar &amp; Buka Portal</span>
+                  <span>Buka Portal Bantuan</span>
                 </button>
               </div>
             </form>
@@ -819,7 +589,12 @@ export function LoginPage() {
       {/* ======================================================== */}
       {isVpsSsoOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="w-full max-w-2xl rounded-xl border border-line bg-panel p-6 shadow-xl max-h-[85vh] flex flex-col">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="SSO Handoff Cepat — 7 Aplikasi"
+            className="w-full max-w-2xl rounded-xl border border-line bg-panel p-6 shadow-xl max-h-[85vh] flex flex-col"
+          >
             <div className="flex items-center justify-between border-b border-line pb-3">
               <div>
                 <div className="flex items-center gap-2">
@@ -888,13 +663,13 @@ export function LoginPage() {
               <span className="text-[11px] text-ink-muted">
                 Endpoint:{' '}
                 <code className="bg-subtle px-1 rounded font-mono">
-                  /helpdesk/handoff?app=...&amp;uid=...
+                  {(import.meta.env.BASE_URL || '/').replace(/\/+$/, '')}/handoff?app=...&amp;uid=...
                 </code>
               </span>
               <button
                 type="button"
                 onClick={() => setIsVpsSsoOpen(false)}
-                className="rounded-lg bg-ink px-4 py-1.5 text-xs font-semibold text-white hover:bg-ink/90"
+                className="rounded-lg bg-ink px-4 py-1.5 text-xs font-semibold text-canvas hover:bg-ink/90"
               >
                 Tutup
               </button>
@@ -908,7 +683,12 @@ export function LoginPage() {
       {/* ======================================================== */}
       {activeLegalModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="w-full max-w-lg rounded-xl border border-line bg-panel p-6 shadow-xl max-h-[85vh] flex flex-col">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeLegalModal === 'privacy' ? 'Kebijakan Privasi' : 'Syarat & Ketentuan Layanan'}
+            className="w-full max-w-lg rounded-xl border border-line bg-panel p-6 shadow-xl max-h-[85vh] flex flex-col"
+          >
             <div className="flex items-center justify-between border-b border-line pb-3">
               <h2 className="text-sm font-bold text-ink">
                 {activeLegalModal === 'privacy' ? 'Kebijakan Privasi' : 'Syarat & Ketentuan Layanan'}
@@ -968,7 +748,7 @@ export function LoginPage() {
               <button
                 type="button"
                 onClick={() => setActiveLegalModal(null)}
-                className="rounded-lg bg-ink px-4 py-1.5 text-xs font-semibold text-white hover:bg-ink/90"
+                className="rounded-lg bg-ink px-4 py-1.5 text-xs font-semibold text-canvas hover:bg-ink/90"
               >
                 Saya Mengerti
               </button>

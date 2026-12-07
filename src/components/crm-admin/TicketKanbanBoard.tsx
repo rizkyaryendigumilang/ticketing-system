@@ -52,7 +52,8 @@ export function TicketKanbanBoard({
     e.preventDefault();
     setDragOverCol(null);
     const ticketId = e.dataTransfer.getData('text/plain');
-    if (ticketId) {
+    const dropped = tickets.find((t) => t.id === ticketId);
+    if (ticketId && dropped && dropped.status !== status) {
       onStatusChange(ticketId, status);
     }
   };

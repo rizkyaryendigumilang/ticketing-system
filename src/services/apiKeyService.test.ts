@@ -11,6 +11,7 @@ test('createApiKey creates scoped API key with vps_live_ prefix', () => {
   });
 
   assert.equal(result.rawKey.startsWith('vps_live_'), true);
+  assert.match(result.record.keyHash, /^sha256:[0-9a-f]{64}$/);
   assert.equal(result.record.name, 'Backend ERP Sync');
   assert.equal(result.record.appId, 'snackloop');
   assert.equal(result.record.scopes.includes('tickets:write'), true);

@@ -22,6 +22,8 @@ import {
   STATUS_ORDER,
 } from '../../config/vpsAppsConfig';
 import { timeAgo } from '../../services/crmLogic';
+import { getTeamMembers, subscribeTeam } from '../../services/teamService';
+import type { TeamMember } from '../../types/team';
 import type {
   CrmUser,
   Ticket,
@@ -83,8 +85,19 @@ export function TicketWorkspace3Col({
   onSendMessage,
   onSolveTicket,
 }: Props) {
-  const { adminActor, cannedResponses } = useCrm();
+  const { adminActor, cannedResponses, settings, lang } = useCrm();
   const toast = useToast();
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>(() =>
+    getTeamMembers().filter((m) => m.status === 'active'),
+  );
+  useEffect(() => {
+    setTeamMembers(getTeamMembers().filter((m) => m.status === 'active'));
+    return subscribeTeam(() => {
+      setTeamMembers(getTeamMembers().filter((m) => m.status === 'active'));
+    });
+  }, []);
+  const tz = settings.timezone || 'Asia/Jakarta';
+  const locale = lang === 'en' ? 'en-US' : 'id-ID';
   const [composerMode, setComposerMode] = useState<'public' | 'internal'>('public');
   const [body, setBody] = useState('');
   const [attachments, setAttachments] = useState<string[]>([]);
@@ -166,10 +179,10 @@ export function TicketWorkspace3Col({
     const val = e.target.value;
     setBody(val);
 
-    // Detect slash command at current cursor position
+    // Detect slash command only at line/word start (ignore slashes inside URLs)
     const cursorPos = e.target.selectionStart ?? val.length;
     const textBefore = val.slice(0, cursorPos);
-    const match = textBefore.match(/\/([a-zA-Z0-9_-]*)$/);
+    const match = textBefore.match(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/);
     if (match) {
       setSlashQuery(match[1].toLowerCase());
       setSlashMenuOpen(true);
@@ -191,9 +204,10 @@ export function TicketWorkspace3Col({
   const selectCanned = (crText: string) => {
     const cursorPos = textareaRef.current?.selectionStart ?? body.length;
     const textBefore = body.slice(0, cursorPos);
-    const match = textBefore.match(/\/([a-zA-Z0-9_-]*)$/);
-    if (match && match.index !== undefined) {
-      const prefix = body.slice(0, match.index);
+    const match = textBefore.match(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/);
+    if (match) {
+      const slashPos = textBefore.lastIndexOf('/');
+      const prefix = body.slice(0, slashPos);
       const suffix = body.slice(cursorPos);
       const nextBody = `${prefix}${crText}${suffix}`;
       setBody(nextBody);
@@ -409,7 +423,9 @@ export function TicketWorkspace3Col({
             {/* Petugas PIC */}
             <div className="border-t border-line/60 pt-2.5">
               <div className="flex items-center justify-between">
-                <label className="block text-[11px] font-medium text-ink-muted">Petugas (PIC)</label>
+                <label htmlFor="ticket-assignee" className="block text-[11px] font-medium text-ink-muted">
+                  Petugas (PIC)
+                </label>
                 {onAssignTicket && (
                   ticket.assignedTo !== adminActor.id ? (
                     <button
@@ -430,32 +446,74 @@ export function TicketWorkspace3Col({
                   )
                 )}
               </div>
-              <div className="mt-1 flex items-center gap-1.5 rounded border border-line bg-canvas px-2.5 py-1.5 text-xs">
-                <span className={`h-2 w-2 rounded-full ${ticket.assignedTo ? 'bg-emerald-600' : 'bg-neutral-400'}`} />
-                <span className="font-medium text-ink truncate">
-                  {ticket.assignedToName || 'Belum ditugaskan'}
-                </span>
-              </div>
+              {onAssignTicket ? (
+                <select
+                  id="ticket-assignee"
+                  value={ticket.assignedTo || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (!val) {
+                      onAssignTicket(null);
+                      return;
+                    }
+                    if (val === adminActor.id) {
+                      onAssignTicket({ id: adminActor.id, name: adminActor.name, role: adminActor.role });
+                      return;
+                    }
+                    const member = teamMembers.find((m) => m.id === val);
+                    if (member) {
+                      onAssignTicket({ id: member.id, name: member.name, role: member.role });
+                    }
+                  }}
+                  className="mt-1 w-full rounded border border-line bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink focus:border-ink focus:outline-none"
+                >
+                  <option value="">Belum ditugaskan</option>
+                  <option value={adminActor.id}>
+                    {adminActor.name} (Saya · Superadmin)
+                  </option>
+                  {teamMembers
+                    .filter((m) => m.id !== adminActor.id)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.role})
+                      </option>
+                    ))}
+                  {ticket.assignedTo &&
+                    ticket.assignedTo !== adminActor.id &&
+                    !teamMembers.some((m) => m.id === ticket.assignedTo) && (
+                      <option value={ticket.assignedTo}>
+                        {ticket.assignedToName || ticket.assignedTo}
+                      </option>
+                    )}
+                </select>
+              ) : (
+                <div className="mt-1 flex items-center gap-1.5 rounded border border-line bg-canvas px-2.5 py-1.5 text-xs">
+                  <span className={`h-2 w-2 rounded-full ${ticket.assignedTo ? 'bg-emerald-600' : 'bg-neutral-400'}`} />
+                  <span className="font-medium text-ink truncate">
+                    {ticket.assignedToName || 'Belum ditugaskan'}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="border-t border-line pt-3 space-y-1.5 text-[11px] text-ink-muted">
               <div className="flex justify-between">
                 <span>Dilaporkan</span>
                 <span className="text-ink tabular-nums">
-                  {timeAgo(ticket.createdAt)}
+                  {timeAgo(ticket.createdAt, Date.now(), tz, locale)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>Diperbarui</span>
                 <span className="text-ink tabular-nums">
-                  {timeAgo(ticket.updatedAt)}
+                  {timeAgo(ticket.updatedAt, Date.now(), tz, locale)}
                 </span>
               </div>
               {ticket.solvedAt && (
                 <div className="flex justify-between text-emerald-800">
                   <span>Diselesaikan</span>
                   <span className="font-medium text-emerald-800 tabular-nums">
-                    {timeAgo(ticket.solvedAt)}
+                    {timeAgo(ticket.solvedAt, Date.now(), tz, locale)}
                   </span>
                 </div>
               )}
@@ -625,7 +683,7 @@ export function TicketWorkspace3Col({
                             isInternal
                               ? 'bg-amber-200 text-amber-900'
                               : isAdminMsg
-                                ? 'bg-ink text-white'
+                                ? 'bg-ink text-canvas'
                                 : 'bg-neutral-200 text-neutral-800'
                           }`}
                         >
@@ -637,9 +695,9 @@ export function TicketWorkspace3Col({
                         </span>
 
                         {isInternal ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
                             <Lock className="h-2.5 w-2.5" />
-                            Internal Admin Note (Rahasia)
+                            Catatan Internal
                           </span>
                         ) : isAdminMsg ? (
                           <span className="rounded-full border border-line bg-subtle px-2 py-0.5 text-[10px] font-medium text-ink-muted">
@@ -704,7 +762,7 @@ export function TicketWorkspace3Col({
                 onClick={() => setComposerMode('public')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all active:scale-95 ${
                   composerMode === 'public'
-                    ? 'bg-ink text-white shadow-xs'
+                    ? 'bg-ink text-canvas shadow-xs'
                     : 'text-ink-muted hover:bg-subtle hover:text-ink'
                 }`}
               >
@@ -730,8 +788,8 @@ export function TicketWorkspace3Col({
 
           {/* Internal Note Banner Warning */}
           {composerMode === 'internal' && (
-            <div className="mt-3 flex items-center gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-[11px] text-amber-900">
-              <Lock className="h-3.5 w-3.5 shrink-0 text-amber-800" />
+            <div className="mt-3 flex items-center gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+              <Lock className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
               <span>
                 <strong>Catatan Internal:</strong> Catatan ini hanya tersimpan di CRM dan <strong>tidak dapat dilihat</strong> oleh pelapor.
               </span>
@@ -758,14 +816,14 @@ export function TicketWorkspace3Col({
                       }}
                       className={`w-full rounded px-2.5 py-1.5 text-left text-xs transition-colors flex flex-col ${
                         idx === slashIndex
-                          ? 'bg-ink text-white font-medium'
+                          ? 'bg-ink text-canvas font-medium'
                           : 'text-ink hover:bg-subtle'
                       }`}
                     >
                       <span className="font-semibold">{cr.title}</span>
                       <span
                         className={`truncate text-[11px] ${
-                          idx === slashIndex ? 'text-white/80' : 'text-ink-muted'
+                          idx === slashIndex ? 'text-canvas/80' : 'text-ink-muted'
                         }`}
                       >
                         {cr.content}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Bell } from 'lucide-react';
 import { useCrm } from '../../../context/CrmContext';
 import { useToast } from '../../../context/ToastContext';
+import { formatDateTime } from '../../../services/crmLogic';
 
 export function NotificationsTab() {
   const { settings, updateSettings, requestDesktopNotification, t } = useCrm();
@@ -34,7 +35,14 @@ export function NotificationsTab() {
     }
     setTestingTelegram(true);
     try {
-      const text = `🔔 *Helpdesk App — Pesan Uji Coba*\n\nKoneksi notifikasi Telegram dari Helpdesk CRM berhasil terhubung dengan sukses!\n\nWaktu: ${new Date().toLocaleString('id-ID')}`;
+      const waktu = formatDateTime(new Date(), settings.timezone || 'Asia/Jakarta', 'id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const text = `🔔 *Helpdesk App — Pesan Uji Coba*\n\nKoneksi notifikasi Telegram dari Helpdesk CRM berhasil terhubung dengan sukses!\n\nWaktu: ${waktu}`;
       const url = `https://api.telegram.org/bot${telegramBotToken}/sendMessage`;
       const res = await fetch(url, {
         method: 'POST',
@@ -131,7 +139,7 @@ export function NotificationsTab() {
           <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-line">
             <button
               type="submit"
-              className="rounded bg-ink px-4 py-2 font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+              className="rounded bg-ink px-4 py-2 font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
             >
               {t('settings.saveChanges')}
             </button>

@@ -77,7 +77,7 @@ export function PreferencesTab() {
             </div>
             {selectedLanguage === 'id' && (
               <div className="h-5 w-5 rounded-full bg-ink flex items-center justify-center shrink-0">
-                <Check className="h-3 w-3 text-white" />
+                <Check className="h-3 w-3 text-canvas" />
               </div>
             )}
           </div>
@@ -109,7 +109,7 @@ export function PreferencesTab() {
             </div>
             {selectedLanguage === 'en' && (
               <div className="h-5 w-5 rounded-full bg-ink flex items-center justify-center shrink-0">
-                <Check className="h-3 w-3 text-white" />
+                <Check className="h-3 w-3 text-canvas" />
               </div>
             )}
           </div>
@@ -140,7 +140,7 @@ export function PreferencesTab() {
             </select>
             <p className="mt-1 text-[11px] text-ink-muted">
               {lang === 'en' ? 'Current time: ' : 'Waktu saat ini: '}
-              {new Date().toLocaleString(lang === 'en' ? 'en-US' : 'id-ID')}
+              {new Date().toLocaleString(lang === 'en' ? 'en-US' : 'id-ID', { timeZone: timezone })}
             </p>
           </div>
 

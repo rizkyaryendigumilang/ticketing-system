@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
   Eye,
@@ -15,9 +15,10 @@ import {
 } from 'lucide-react';
 import { useCrm } from '../../../context/CrmContext';
 import { useToast } from '../../../context/ToastContext';
-import { VPS_APPS } from '../../../config/vpsAppsConfig';
+import { VPS_APPS, VPS_ORIGIN } from '../../../config/vpsAppsConfig';
 import {
   getApiKeys,
+  subscribeApiKeys,
   createApiKey,
   revokeApiKey,
   type ApiKeyRecord,
@@ -40,6 +41,11 @@ export function SecurityTab() {
 
   // API Key Management state
   const [apiKeys, setApiKeys] = useState<ApiKeyRecord[]>(getApiKeys);
+
+  useEffect(() => {
+    setApiKeys(getApiKeys());
+    return subscribeApiKeys(() => setApiKeys(getApiKeys()));
+  }, []);
   const [isCreatingKey, setIsCreatingKey] = useState(false);
   const [keyName, setKeyName] = useState('');
   const [selectedApp, setSelectedApp] = useState('');
@@ -60,7 +66,7 @@ export function SecurityTab() {
       handoffSecret: cleanSecret,
       handoffExpiryMinutes: Number(expiryMinutes) || 15,
       enforceHandoffSignatures,
-      allowedOrigins: origins.length ? origins : ['https://43.156.236.102'],
+      allowedOrigins: origins.length ? origins : [VPS_ORIGIN],
     });
     toast.success('Konfigurasi keamanan SSO handoff berhasil disimpan.');
   };
@@ -211,7 +217,7 @@ export function SecurityTab() {
               rows={4}
               value={allowedOrigins}
               onChange={(e) => setAllowedOrigins(e.target.value)}
-              placeholder="https://43.156.236.102&#10;http://localhost:5173"
+              placeholder={`${VPS_ORIGIN}\nhttp://localhost:5173`}
               className="mt-1 w-full rounded-xl border border-line bg-canvas p-3 font-mono text-xs text-ink focus:border-ink focus:outline-none leading-relaxed"
             />
             <p className="mt-1 text-[11px] text-ink-muted">Satu domain per baris.</p>

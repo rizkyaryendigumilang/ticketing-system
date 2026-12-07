@@ -99,7 +99,7 @@ export function AdminDashboardPage() {
   };
 
   const handleCategoryClick = (category: TicketCategory) => {
-    navigate(`/admin/tickets?search=${encodeURIComponent(categoryLabel(category))}`);
+    navigate(`/admin/tickets?category=${encodeURIComponent(category)}`);
   };
 
   const handlePriorityClick = (priority: TicketPriority) => {
@@ -179,7 +179,7 @@ export function AdminDashboardPage() {
           {/* Inbox Link */}
           <Link
             to="/admin/tickets"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3.5 py-1.5 text-xs font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
           >
             <Inbox className="h-3.5 w-3.5" />
             <span>{t('dash.inboxBtn')}</span>

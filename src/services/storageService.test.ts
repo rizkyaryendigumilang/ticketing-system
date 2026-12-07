@@ -10,6 +10,12 @@ import {
   replaceAll,
   pruneOldClosedTickets,
   resetToSeed,
+  saveSettings,
+  getSettings,
+  applyRemotePublicConfig,
+  clearAdminSecretsFromSettings,
+  PUBLIC_CONFIG_ID,
+  SYSTEM_SETTINGS_ID,
   type OutboxOp,
 } from './storageService.ts';
 import type { Ticket } from '../types/crm';
@@ -176,4 +182,94 @@ test('storageService: pruneOldClosedTickets preserves tickets with pending outbo
   // Cleanup
   setOutbox([]);
   resetToSeed();
+});
+
+test('storageService: offloads oversized base64 attachments in both data and outbox on localStorage quota error', () => {
+  const originalLs = (globalThis as Record<string, unknown>).localStorage;
+  const store = new Map<string, string>();
+  const mockLocalStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (v.length > 500) {
+        throw new Error('QuotaExceededError');
+      }
+      store.set(k, v);
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+  };
+
+  try {
+    (globalThis as Record<string, unknown>).localStorage = mockLocalStorage;
+    const bigDataUrl = `data:image/png;base64,${'A'.repeat(700)}`;
+    const ticket: Ticket = {
+      id: 'quota_ticket_01',
+      ticketNumber: 'QTA-001',
+      appId: 'snackloop',
+      requesterId: 'usr_q1',
+      requesterName: 'Siti',
+      requesterUid: 'siti',
+      requesterRole: 'Kasir',
+      subject: 'Lampiran besar',
+      description: 'Tes quota fallback',
+      category: 'bug_error',
+      priority: 'medium',
+      status: 'open',
+      attachments: [bigDataUrl],
+      createdAt: new Date().toISOString(),
+    };
+
+    setOutbox([{ collection: 'tickets', item: ticket, asAdmin: false }]);
+    const savedOutboxRaw = store.get('vps-crm:outbox:v4');
+    assert.ok(savedOutboxRaw, 'Outbox must still be persisted with offloaded attachment token');
+    const savedOutbox = JSON.parse(savedOutboxRaw) as OutboxOp[];
+    const savedTicket = savedOutbox[0]?.item as Ticket;
+    assert.equal(savedTicket.attachments?.[0], 'attachment:att_quota_ticket_01_0');
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = originalLs;
+    setOutbox([]);
+    resetToSeed();
+  }
+});
+
+test('storageService: saveSettings queues public_config mirror & clearAdminSecrets strips handoffSecret', () => {
+  setOutbox([]);
+  const prev = getSettings();
+  saveSettings({
+    ...prev,
+    handoffSecret: 'super-secret-xyz',
+    telegramEnabled: true,
+    telegramBotToken: '123:abc',
+    outboundWebhookEnabled: true,
+    outboundWebhookUrl: 'https://hooks.example.com/ingest',
+    maintenanceNoticeEnabled: true,
+    maintenanceNoticeTitle: 'Update DB',
+    handoffExpiryMinutes: 5,
+  });
+  const ops = getOutbox();
+  assert.ok(ops.some((o) => o.collection === 'system_settings' && o.item.id === SYSTEM_SETTINGS_ID));
+  const pubOp = ops.find((o) => o.collection === 'public_config' && o.item.id === PUBLIC_CONFIG_ID);
+  assert.ok(pubOp, 'public_config mirror must be queued');
+  assert.equal((pubOp.item as Record<string, unknown>).handoffSecret, undefined, 'public_config must never contain handoffSecret');
+  assert.equal((pubOp.item as Record<string, unknown>).maintenanceNoticeTitle, 'Update DB');
+
+  setOutbox([]);
+  applyRemotePublicConfig({
+    enforceHandoffSignatures: true,
+    handoffExpiryMinutes: 20,
+    maintenanceNoticeTitle: 'Notice Remote',
+  });
+  assert.equal(getSettings().enforceHandoffSignatures, true);
+  assert.equal(getSettings().handoffExpiryMinutes, 20);
+  assert.equal(getSettings().maintenanceNoticeTitle, 'Notice Remote');
+
+  clearAdminSecretsFromSettings();
+  assert.equal(getSettings().handoffSecret, '');
+  assert.equal(getSettings().telegramBotToken, '');
+  assert.equal(getSettings().outboundWebhookUrl, '');
+
+  setOutbox([]);
+  saveSettings(prev);
+  setOutbox([]);
 });

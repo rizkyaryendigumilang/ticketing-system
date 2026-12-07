@@ -40,7 +40,7 @@ type NavItem = {
 };
 
 export function AdminCrmLayout() {
-  const { data, admin, logoutAdmin, pendingAdminChanges, connection, t, lang, setLanguage } = useCrm();
+  const { data, admin, logoutAdmin, pendingAdminChanges, connection, t, lang, setLanguage, settings, updateSettings } = useCrm();
   const { isDark, toggleTheme } = useTheme();
   const toast = useToast();
   const navigate = useNavigate();
@@ -69,11 +69,19 @@ export function AdminCrmLayout() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        setMobileDrawerOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  const handleToggleTheme = () => {
+    const nextTheme = isDark ? 'light' : 'dark';
+    toggleTheme();
+    updateSettings({ ...settings, theme: nextTheme });
+  };
 
   const navItems: NavItem[] = [
     { to: '/admin', end: true, icon: LayoutDashboard, label: t('nav.dashboard') },
@@ -517,7 +525,7 @@ export function AdminCrmLayout() {
               {/* Theme Mode Toggle (Light / Dark) */}
               <button
                 type="button"
-                onClick={toggleTheme}
+                onClick={handleToggleTheme}
                 className="flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-panel text-ink-muted shadow-2xs hover:border-line-strong hover:bg-subtle hover:text-ink active:scale-95 transition-all duration-150"
                 title={isDark ? 'Ganti ke mode terang' : 'Ganti ke mode gelap'}
                 aria-label={isDark ? 'Mode Terang' : 'Mode Gelap'}
@@ -553,7 +561,7 @@ export function AdminCrmLayout() {
               <div className="flex items-center gap-2 pl-2 border-l border-line">
                 <div
                   title={`${admin?.name ?? 'Superadmin'} (${admin?.email ?? 'admin@crm.local'})`}
-                  className="flex h-8 w-8 items-center justify-center rounded-xl bg-ink text-[11px] font-semibold text-white shadow-xs cursor-default select-none"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl bg-ink text-[11px] font-semibold text-canvas shadow-xs cursor-default select-none"
                 >
                   {initials}
                 </div>

@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { VPS_APPS } from '../config/vpsAppsConfig';
-import { parseHandoff, verifyHandoffSignature } from '../services/crmLogic';
+import { isOriginAllowed, parseHandoff, verifyHandoffSignature } from '../services/crmLogic';
 import { useCrm } from '../context/CrmContext';
 import { createTicket } from '../services/ticketCrmService';
+import { pullPublicConfig, verifyHandoffRemote } from '../services/pbClient';
+import { getSettings } from '../services/storageService';
 
 export function HandoffRedirectPage() {
   const [searchParams] = useSearchParams();
@@ -25,6 +27,7 @@ export function HandoffRedirectPage() {
 
     processedRef.current = currentKey;
     const openNewForm = searchParams.get('new') === '1';
+    let cancelled = false;
 
     const proceedHandoff = async () => {
       try {
@@ -60,30 +63,75 @@ export function HandoffRedirectPage() {
           navigate('/portal', { replace: true });
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Gagal memproses sesi handoff aplikasi.');
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Gagal memproses sesi handoff aplikasi.');
+        }
       }
     };
 
-    const sig = searchParams.get('sig');
-    const enforceSig = Boolean(settings?.enforceHandoffSignatures);
+    const runVerificationAndHandoff = async () => {
+      await pullPublicConfig().catch(() => {});
+      if (cancelled) return;
 
-    if (sig || enforceSig) {
-      if (!sig) {
-        setError('Keamanan handoff aktif: tautan bantuan wajib menyertakan tanda tangan digital (sig).');
+      const latestSettings = getSettings() || settings;
+      const originCandidate =
+        result.params.fromUrl ||
+        (typeof document !== 'undefined' &&
+        document.referrer &&
+        new URL(document.referrer).origin !== window.location.origin
+          ? document.referrer
+          : undefined);
+      const allowedList = [...(latestSettings.allowedOrigins ?? [])];
+      if (typeof window !== 'undefined' && allowedList.length > 0 && !allowedList.includes(window.location.origin)) {
+        allowedList.push(window.location.origin);
+      }
+
+      if (!isOriginAllowed(originCandidate, allowedList)) {
+        setError('Domain asal handoff tidak diizinkan dalam daftar Allowed Origins.');
         return;
       }
-      const secret = settings?.handoffSecret || import.meta.env.VITE_HANDOFF_SECRET || 'vps-helpdesk-secret-key';
-      verifyHandoffSignature(searchParams, secret).then((check) => {
+
+      const sig = searchParams.get('sig');
+      const enforceSig = Boolean(latestSettings?.enforceHandoffSignatures);
+
+      if (sig || enforceSig) {
+        const remote = await verifyHandoffRemote(searchParams, originCandidate);
+        if (cancelled) return;
+        if (remote.handled) {
+          if (!remote.valid) {
+            setError(remote.reason || 'Tanda tangan keamanan link bantuan tidak valid atau kedaluwarsa.');
+            return;
+          }
+          await proceedHandoff();
+          return;
+        }
+
+        if (!sig) {
+          setError('Keamanan handoff aktif: tautan bantuan wajib menyertakan tanda tangan digital (sig).');
+          return;
+        }
+
+        const secret = latestSettings?.handoffSecret || import.meta.env.VITE_HANDOFF_SECRET || '';
+        if (!secret) {
+          setError('Verifikasi tanda tangan HMAC memerlukan server hook aktif atau kunci handoff terkonfigurasi.');
+          return;
+        }
+        const maxAgeSeconds = Math.max(1, Number(latestSettings?.handoffExpiryMinutes) || 15) * 60;
+        const check = await verifyHandoffSignature(searchParams, secret, undefined, maxAgeSeconds);
+        if (cancelled) return;
         if (!check.valid) {
           setError(check.reason || 'Tanda tangan keamanan link bantuan tidak valid atau kedaluwarsa.');
           return;
         }
-        proceedHandoff();
-      });
-      return;
-    }
+      }
 
-    proceedHandoff();
+      await proceedHandoff();
+    };
+
+    void runVerificationAndHandoff();
+    return () => {
+      cancelled = true;
+    };
   }, [searchParams, handoff, settings, navigate]);
 
   if (error) {
@@ -104,7 +152,7 @@ export function HandoffRedirectPage() {
           <div className="mt-4 flex justify-end">
             <Link
               to="/login"
-              className="inline-flex items-center gap-1.5 rounded bg-ink px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded bg-ink px-3.5 py-2 text-xs font-semibold text-canvas hover:opacity-90"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Kembali ke Halaman Login

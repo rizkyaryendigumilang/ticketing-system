@@ -217,7 +217,7 @@ export function AdminSettingsPage() {
     setSearchParams(tab === 'account' ? {} : { tab });
   };
 
-  // Filtered Nav Items based on user search
+  // Filtered Nav Items based on user search (matches localized label, default label, and description)
   const filteredNavGroups = useMemo(() => {
     const q = searchFilter.trim().toLowerCase();
     if (!q) return navGroups;
@@ -226,12 +226,13 @@ export function AdminSettingsPage() {
         ...group,
         items: group.items.filter(
           (item) =>
+            (t(item.labelKey) || '').toLowerCase().includes(q) ||
             item.defaultLabel.toLowerCase().includes(q) ||
             item.description.toLowerCase().includes(q),
         ),
       }))
       .filter((group) => group.items.length > 0);
-  }, [navGroups, searchFilter]);
+  }, [navGroups, searchFilter, t]);
 
   return (
     <div className="space-y-6 p-5 sm:p-6">
@@ -269,7 +270,7 @@ export function AdminSettingsPage() {
                 onClick={() => handleTabChange(item.key)}
                 className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-all active:scale-95 ${
                   isActive
-                    ? 'bg-ink text-white font-semibold shadow-xs'
+                    ? 'bg-ink text-canvas font-semibold shadow-xs'
                     : 'bg-panel border border-line text-ink-muted hover:text-ink hover:bg-subtle'
                 }`}
               >
@@ -316,14 +317,14 @@ export function AdminSettingsPage() {
                         onClick={() => handleTabChange(item.key)}
                         className={`group flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left transition-all duration-150 active:scale-[0.98] ${
                           isActive
-                            ? 'bg-ink font-semibold text-white shadow-xs'
+                            ? 'bg-ink font-semibold text-canvas shadow-xs'
                             : 'text-ink-muted hover:bg-subtle hover:text-ink'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <Icon
                             className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105 ${
-                              isActive ? 'text-white' : 'text-ink-muted group-hover:text-ink'
+                              isActive ? 'text-canvas' : 'text-ink-muted group-hover:text-ink'
                             }`}
                           />
                           <span className="truncate">{label}</span>
@@ -331,7 +332,7 @@ export function AdminSettingsPage() {
                         {item.key === 'notifications' && settings.telegramEnabled && (
                           <span
                             className={`h-1.5 w-1.5 rounded-full ${
-                              isActive ? 'bg-white' : 'bg-emerald-500'
+                              isActive ? 'bg-canvas' : 'bg-emerald-500'
                             }`}
                           />
                         )}

@@ -84,7 +84,7 @@ export function parseHandoff(search: URLSearchParams, knownAppIds: string[]): Ha
     params: {
       app,
       uid: cleanUid,
-      name: rawName.slice(0, 120) || cleanUid,
+      name: (rawName || cleanUid).slice(0, 120),
       role: rawRole.slice(0, 120) || 'User',
       fromUrl: safeHttpUrl(search.get('from_url')),
       newTicket: search.get('new') === '1',
@@ -151,25 +151,29 @@ export interface TicketFilter {
   appId?: string;
   status?: TicketStatus | 'active' | 'all';
   priority?: TicketPriority | 'all';
+  category?: TicketCategory | 'all';
   search?: string;
   messages?: TicketMessage[];
-  assignedFilter?: 'all' | 'me' | 'unassigned';
+  assignedFilter?: string;
   currentAdminId?: string;
 }
 
 export function filterTickets(tickets: Ticket[], f: TicketFilter): Ticket[] {
   const q = f.search?.trim().toLowerCase();
+  const assignedQuery = f.assignedFilter?.trim();
   return tickets.filter(
     (t) =>
       (!f.appId || f.appId === 'all' || t.appId === f.appId) &&
       (!f.status || f.status === 'all' || (f.status === 'active' ? ACTIVE_STATUSES.includes(t.status) : t.status === f.status)) &&
       (!f.priority || f.priority === 'all' || t.priority === f.priority) &&
-      (!f.assignedFilter || f.assignedFilter === 'all' ||
-        (f.assignedFilter === 'unassigned'
+      (!f.category || f.category === 'all' || t.category === f.category) &&
+      (!assignedQuery || assignedQuery === 'all' ||
+        (assignedQuery === 'unassigned'
           ? !t.assignedTo
-          : f.currentAdminId
-          ? t.assignedTo === f.currentAdminId
-          : Boolean(t.assignedTo))) &&
+          : assignedQuery === 'me'
+          ? (f.currentAdminId ? t.assignedTo === f.currentAdminId : Boolean(t.assignedTo))
+          : t.assignedTo === assignedQuery ||
+            (t.assignedToName ?? '').toLowerCase() === assignedQuery.toLowerCase())) &&
       (!q ||
         [t.ticketNumber, t.subject, t.description, t.requesterName, t.requesterUid, t.assignedToName].some((v) =>
           (v ?? '').toLowerCase().includes(q),
@@ -395,6 +399,16 @@ export function computeTrendMetrics(
   };
 }
 
+/** Escapes a single CSV value per RFC-4180 while mitigating spreadsheet formula injection. */
+export function escapeCsvCell(val: unknown): string {
+  if (val === null || val === undefined) return '""';
+  let s = String(val);
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
 /** Converts a list of tickets into a formatted RFC-4180 CSV string. */
 export function formatTicketsCsv(tickets: Ticket[]): string {
   const headers = [
@@ -412,25 +426,19 @@ export function formatTicketsCsv(tickets: Ticket[]): string {
     'Ringkasan Solusi',
   ];
 
-  const escapeCell = (val: unknown): string => {
-    if (val === null || val === undefined) return '""';
-    const s = String(val).replace(/"/g, '""');
-    return `"${s}"`;
-  };
-
   const rows = tickets.map((t) => [
-    escapeCell(t.ticketNumber),
-    escapeCell(t.appId),
-    escapeCell(t.requesterName),
-    escapeCell(t.requesterRole),
-    escapeCell(t.subject),
-    escapeCell(t.category),
-    escapeCell(t.priority),
-    escapeCell(t.status),
-    escapeCell(t.createdAt),
-    escapeCell(t.solvedAt || ''),
-    escapeCell(t.satisfactionRating ? `${t.satisfactionRating}/5` : ''),
-    escapeCell(t.resolutionSummary || ''),
+    escapeCsvCell(t.ticketNumber),
+    escapeCsvCell(t.appId),
+    escapeCsvCell(t.requesterName),
+    escapeCsvCell(t.requesterRole),
+    escapeCsvCell(t.subject),
+    escapeCsvCell(t.category),
+    escapeCsvCell(t.priority),
+    escapeCsvCell(t.status),
+    escapeCsvCell(t.createdAt),
+    escapeCsvCell(t.solvedAt || ''),
+    escapeCsvCell(t.satisfactionRating ? `${t.satisfactionRating}/5` : ''),
+    escapeCsvCell(t.resolutionSummary || ''),
   ]);
 
   return [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
@@ -475,8 +483,30 @@ export interface VerifySignatureResult {
 }
 
 /**
+ * Validates whether a source URL / referrer matches configured `allowedOrigins`.
+ * Requests without an explicit origin URL (internal/direct navigation) pass by default.
+ */
+export function isOriginAllowed(
+  sourceUrl: string | undefined,
+  allowedOrigins: string[] | undefined,
+): boolean {
+  if (!allowedOrigins || allowedOrigins.length === 0) return true;
+  if (!sourceUrl) return true;
+  let parsedOrigin: string;
+  try {
+    parsedOrigin = new URL(sourceUrl).origin.toLowerCase();
+  } catch {
+    return false;
+  }
+  return allowedOrigins.some((entry) => {
+    const clean = entry.trim().toLowerCase().replace(/\/+$/, '');
+    return clean === '*' || clean === parsedOrigin;
+  });
+}
+
+/**
  * Verifies an HMAC-SHA256 signature for SSO Handoff parameters.
- * Validates timestamp age (max 15 minutes) and matches signature.
+ * Validates timestamp age against `maxAgeSeconds` and matches signature.
  */
 export async function verifyHandoffSignature(
   search: URLSearchParams,
@@ -502,7 +532,8 @@ export async function verifyHandoffSignature(
   }
 
   if (Math.abs(now - ts) > maxAgeSeconds) {
-    return { valid: false, reason: 'Tautan handoff sudah kedaluwarsa (> 15 menit).' };
+    const mins = Math.max(1, Math.round(maxAgeSeconds / 60));
+    return { valid: false, reason: `Tautan handoff sudah kedaluwarsa (> ${mins} menit).` };
   }
 
   const expectedSig = await createHandoffSignature(app, uid, ts, secret);
@@ -546,15 +577,31 @@ export function describeDevice(ua: string): string {
   return `${browser}, ${os}`;
 }
 
-export function timeAgo(iso: string, now = Date.now()): string {
+/** Formats an ISO date/time string using the configured IANA timezone, falling back safely if invalid. */
+export function formatDateTime(
+  iso: string | number | Date,
+  timeZone = 'Asia/Jakarta',
+  locale = 'id-ID',
+  options: Intl.DateTimeFormatOptions = { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' },
+): string {
+  const date = iso instanceof Date ? iso : new Date(iso);
+  if (Number.isNaN(date.getTime())) return '-';
+  try {
+    return date.toLocaleString(locale, { ...options, timeZone });
+  } catch {
+    return date.toLocaleString(locale, options);
+  }
+}
+
+export function timeAgo(iso: string, now = Date.now(), timeZone = 'Asia/Jakarta', locale = 'id-ID'): string {
   const minutes = Math.floor((now - new Date(iso).getTime()) / 60_000);
-  if (minutes < 1) return 'baru saja';
-  if (minutes < 60) return `${minutes} mnt lalu`;
+  if (minutes < 1) return locale === 'en-US' ? 'just now' : 'baru saja';
+  if (minutes < 60) return locale === 'en-US' ? `${minutes}m ago` : `${minutes} mnt lalu`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} jam lalu`;
+  if (hours < 24) return locale === 'en-US' ? `${hours}h ago` : `${hours} jam lalu`;
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${days} hari lalu`;
-  return new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (days < 7) return locale === 'en-US' ? `${days}d ago` : `${days} hari lalu`;
+  return formatDateTime(iso, timeZone, locale, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export function formatDuration(ms: number): string {

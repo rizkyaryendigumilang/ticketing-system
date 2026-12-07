@@ -1,5 +1,5 @@
 /**
- * Creates the 4 helpdesk collections in PocketBase and seeds the 7 VPS apps plus demo tickets.
+ * Creates or reconciles helpdesk collections in PocketBase and seeds initial data.
  * Usage: npm run pb:init
  *
  * Needs PocketBase >= 0.23 running and a superuser account. Create one with:
@@ -9,8 +9,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import PocketBase from 'pocketbase';
-import { COLLECTIONS, toPbRecord } from '../src/config/pbSchema.ts';
+import { COLLECTIONS, reconcileCollectionSchema, toPbRecord } from '../src/config/pbSchema.ts';
 import { SEED_APPS, buildSeed } from '../src/config/seedData.ts';
+import { CANNED_RESPONSES } from '../src/config/vpsAppsConfig.ts';
+import { DEFAULT_SETTINGS, PUBLIC_CONFIG_ID, extractPublicConfig } from '../src/services/storageService.ts';
 
 const envFile = fileURLToPath(new URL('../.env', import.meta.url));
 const env = { ...process.env };
@@ -52,18 +54,37 @@ try {
   );
 }
 
+const collectionIds = new Map();
+
 for (const schema of COLLECTIONS) {
+  let existing = null;
   try {
-    await pb.collections.getOne(schema.name);
-    console.log(`· Collection ${schema.name} sudah ada, dilewati`);
+    existing = await pb.collections.getOne(schema.name);
+    collectionIds.set(schema.name, existing.id);
   } catch (e) {
     if (e.status !== 404) fail(`Gagal mengecek collection ${schema.name}: ${e.message}`);
+  }
+
+  const { changed, warnings, payload } = reconcileCollectionSchema(schema, collectionIds, existing ?? undefined);
+  for (const warn of warnings) console.warn(`  ! ${warn}`);
+
+  if (!existing) {
     try {
-      await pb.collections.create(schema);
+      const created = await pb.collections.create(payload);
+      collectionIds.set(schema.name, created.id);
       console.log(`✓ Collection ${schema.name} dibuat`);
     } catch (err) {
       fail(`Gagal membuat collection ${schema.name}: ${JSON.stringify(err.response?.data ?? err.message)}`);
     }
+  } else if (changed) {
+    try {
+      await pb.collections.update(existing.id, payload);
+      console.log(`✓ Collection ${schema.name} dimigrasi / diperbarui`);
+    } catch (err) {
+      fail(`Gagal memperbarui collection ${schema.name}: ${JSON.stringify(err.response?.data ?? err.message)}`);
+    }
+  } else {
+    console.log(`· Collection ${schema.name} sudah mutakhir, dilewati`);
   }
 }
 
@@ -85,8 +106,11 @@ async function seedIfEmpty(collection, items, label) {
 
 const seed = buildSeed();
 await seedIfEmpty('apps', SEED_APPS, (a) => a.id);
+await seedIfEmpty('public_config', [{ id: PUBLIC_CONFIG_ID, ...extractPublicConfig(DEFAULT_SETTINGS) }], (c) => c.id);
+await seedIfEmpty('canned_responses', CANNED_RESPONSES, (c) => c.id);
 await seedIfEmpty('crm_users', seed.users, (u) => u.compositeKey);
 await seedIfEmpty('tickets', seed.tickets, (t) => t.ticketNumber);
 await seedIfEmpty('ticket_messages', seed.messages, (m) => m.id);
 
-console.log('\nSelesai. Jalankan: npm run dev');
+console.log('\nSelesai. Opsional: salin pb_hooks/ ke direktori PocketBase VPS untuk webhook, verifikasi HMAC server-side, API key REST, dan cron SLA.');
+console.log('Jalankan aplikasi lokal: npm run dev');

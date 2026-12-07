@@ -2,13 +2,18 @@
 // Registered apps configuration for the 7 VPS applications.
 import type { AppSource, CrmUser, Ticket, TicketMessage } from '../types/crm';
 
+export const VPS_HOST = '43.156.236.102';
+export const VPS_ORIGIN = `https://${VPS_HOST}`;
+export const HELPDESK_URL = `${VPS_ORIGIN}/helpdesk`;
+export const PB_PORT = 8094;
+
 export const SEED_APPS: AppSource[] = [
   {
     id: 'recruiter',
     name: 'Recruiter Portal',
     prefix: 'REC',
-    appUrl: 'https://43.156.236.102/recruiter/login',
-    adminDbUrl: 'https://43.156.236.102/recruiter-pb/_/',
+    appUrl: `${VPS_ORIGIN}/recruiter/login`,
+    adminDbUrl: `${VPS_ORIGIN}/recruiter-pb/_/`,
     color: '#2459B3',
     description: 'Lowongan kerja UMKM dan lamaran kandidat',
   },
@@ -16,7 +21,7 @@ export const SEED_APPS: AppSource[] = [
     id: 'snackloop',
     name: 'Snackloop-ERP',
     prefix: 'SNK',
-    appUrl: 'https://43.156.236.102/snackloop/',
+    appUrl: `${VPS_ORIGIN}/snackloop/`,
     color: '#8B5A2B',
     description: 'Produksi, stok, dan rekap transaksi harian',
   },
@@ -24,8 +29,8 @@ export const SEED_APPS: AppSource[] = [
     id: 'wedding',
     name: 'Wedding Planner Web',
     prefix: 'WED',
-    appUrl: 'https://43.156.236.102/wedding/login',
-    adminDbUrl: 'https://43.156.236.102/wedding-pb/_/',
+    appUrl: `${VPS_ORIGIN}/wedding/login`,
+    adminDbUrl: `${VPS_ORIGIN}/wedding-pb/_/`,
     color: '#B4337A',
     description: 'Undangan, daftar tamu, dan jadwal acara',
   },
@@ -33,8 +38,8 @@ export const SEED_APPS: AppSource[] = [
     id: 'life-planner',
     name: 'Life Planner Web',
     prefix: 'LFP',
-    appUrl: 'https://43.156.236.102/life-planner/',
-    adminDbUrl: 'https://43.156.236.102/life-planner-pb/_/',
+    appUrl: `${VPS_ORIGIN}/life-planner/`,
+    adminDbUrl: `${VPS_ORIGIN}/life-planner-pb/_/`,
     color: '#0F766E',
     description: 'Target hidup, kebiasaan, dan jurnal',
   },
@@ -42,7 +47,7 @@ export const SEED_APPS: AppSource[] = [
     id: 'ai-endurance',
     name: 'AI Endurance Platform',
     prefix: 'AIE',
-    appUrl: 'https://43.156.236.102:8445/login.html',
+    appUrl: `${VPS_ORIGIN}:8445/login.html`,
     color: '#6A7B16',
     description: 'Program latihan lari dengan analisis AI',
   },
@@ -50,7 +55,7 @@ export const SEED_APPS: AppSource[] = [
     id: 'kept',
     name: 'Kept Password Vault',
     prefix: 'KPT',
-    appUrl: 'https://43.156.236.102/kept/',
+    appUrl: `${VPS_ORIGIN}/kept/`,
     color: '#3D4A5C',
     description: 'Brankas kata sandi pribadi',
   },
@@ -58,7 +63,7 @@ export const SEED_APPS: AppSource[] = [
     id: 'diskon-bot',
     name: 'Diskon Bot Web',
     prefix: 'BOT',
-    appUrl: 'https://43.156.236.102/diskon-bot/',
+    appUrl: `${VPS_ORIGIN}/diskon-bot/`,
     color: '#0284A8',
     description: 'Bot Telegram pemantau harga dan promo',
   },

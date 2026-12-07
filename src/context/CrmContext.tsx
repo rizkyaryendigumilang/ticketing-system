@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getApp } from '../config/vpsAppsConfig';
+import { getApp, HELPDESK_URL } from '../config/vpsAppsConfig';
 import {
   getAdminSession,
   getRequesterId,
@@ -7,9 +7,38 @@ import {
   loginAdmin as runLoginAdmin,
   logoutAdmin as runLogoutAdmin,
   logoutRequester as runLogoutRequester,
+  updateAdminProfileName as runUpdateAdminProfileName,
   type AdminSession,
 } from '../services/authHandoffService';
-import { getConnection, onSyncError, startSync, subscribeConnection, type Connection } from '../services/pbClient';
+import { getConnection, hasServerHooks, onSyncError, startSync, subscribeConnection, type Connection } from '../services/pbClient';
+import { safeHttpUrl } from '../services/crmLogic';
+
+function playNotificationChime() {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.08);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.26);
+    setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 350);
+  } catch {
+    // Audio playback blocked before user gesture or unsupported
+  }
+}
 import {
   getCannedList,
   getData,
@@ -58,6 +87,7 @@ interface CrmContextValue {
   updateCannedResponses: (next: CannedResponse[]) => void;
   loginAdmin: (email: string, password: string) => Promise<void>;
   logoutAdmin: () => void;
+  updateAdminName: (name: string) => void;
   handoff: (params: HandoffParams) => Promise<CrmUser>;
   logoutRequester: () => void;
   resetDemo: () => void;
@@ -80,6 +110,13 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
   const [admin, setAdmin] = useState(getAdminSession);
   const [requesterId, setRequesterId] = useState(getRequesterId);
   const toast = useToast();
+
+  // Apply UI density preference globally on <html>
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.density = settings.uiDensity || 'comfortable';
+    }
+  }, [settings.uiDensity]);
 
   const updateSettings = useCallback((next: SystemSettings) => {
     saveSettings(next);
@@ -112,6 +149,9 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
       if (fresh) {
         const appName = getApp(fresh.appId)?.name ?? fresh.appId;
         notify(`Tiket baru ${fresh.ticketNumber} dari ${appName}: ${fresh.subject}`);
+        if (settings.desktopNotificationSound) {
+          playNotificationChime();
+        }
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
           try {
             new Notification(`Tiket Baru ${fresh.ticketNumber} [${appName}]`, {
@@ -122,20 +162,44 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        // Forward to Telegram if enabled
-        if (settings.telegramEnabled && settings.telegramBotToken && settings.telegramChatId) {
-          const isUrgent = fresh.priority === 'urgent' || fresh.priority === 'high';
-          if (!settings.notifyOnUrgentOnly || isUrgent) {
-            const text = `🚨 <b>TIKET BARU #${escapeHtml(fresh.ticketNumber)}</b>\n` +
-              `📱 <b>Aplikasi:</b> ${escapeHtml(appName)}\n` +
-              `👤 <b>Pelapor:</b> ${escapeHtml(fresh.requesterName)} (${escapeHtml(fresh.requesterUid)})\n` +
-              `⚡ <b>Prioritas:</b> ${escapeHtml(fresh.priority.toUpperCase())}\n` +
-              `📝 <b>Subjek:</b> ${escapeHtml(fresh.subject)}\n` +
-              `🔗 <a href="https://43.156.236.102/helpdesk/admin/tickets/${escapeHtml(fresh.id)}">Buka Meja Kerja CRM</a>`;
-            void fetch(`https://api.telegram.org/bot${settings.telegramBotToken}/sendMessage`, {
+        // Browser fallback when pb_hooks server dispatch is not active
+        if (!hasServerHooks()) {
+          if (settings.telegramEnabled && settings.telegramBotToken && settings.telegramChatId) {
+            const isUrgent = fresh.priority === 'urgent' || fresh.priority === 'high';
+            if (!settings.notifyOnUrgentOnly || isUrgent) {
+              const text = `🚨 <b>TIKET BARU #${escapeHtml(fresh.ticketNumber)}</b>\n` +
+                `📱 <b>Aplikasi:</b> ${escapeHtml(appName)}\n` +
+                `👤 <b>Pelapor:</b> ${escapeHtml(fresh.requesterName)} (${escapeHtml(fresh.requesterUid)})\n` +
+                `⚡ <b>Prioritas:</b> ${escapeHtml(fresh.priority.toUpperCase())}\n` +
+                `📝 <b>Subjek:</b> ${escapeHtml(fresh.subject)}\n` +
+                `🔗 <a href="${HELPDESK_URL}/admin/tickets/${escapeHtml(fresh.id)}">Buka Meja Kerja CRM</a>`;
+              void fetch(`https://api.telegram.org/bot${settings.telegramBotToken}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: settings.telegramChatId, text, parse_mode: 'HTML' }),
+              }).catch(() => {});
+            }
+          }
+
+          const webhookUrl = settings.outboundWebhookEnabled ? safeHttpUrl(settings.outboundWebhookUrl) : undefined;
+          if (webhookUrl) {
+            void fetch(webhookUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ chat_id: settings.telegramChatId, text, parse_mode: 'HTML' }),
+              body: JSON.stringify({
+                event: 'ticket.created',
+                timestamp: new Date().toISOString(),
+                ticket: {
+                  id: fresh.id,
+                  ticketNumber: fresh.ticketNumber,
+                  appId: fresh.appId,
+                  requesterUid: fresh.requesterUid,
+                  requesterName: fresh.requesterName,
+                  subject: fresh.subject,
+                  priority: fresh.priority,
+                  status: fresh.status,
+                },
+              }),
             }).catch(() => {});
           }
         }
@@ -156,9 +220,14 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
 
     const checkAutomation = () => {
       const curSettings = settingsRef.current;
-      if (curSettings.autoEscalateSla !== false || curSettings.autoCloseEnabled) {
+      const autoEscalate = curSettings.autoEscalateSla !== false;
+      const autoClose = Boolean(curSettings.autoCloseEnabled);
+      if (autoEscalate || autoClose) {
         const thresholdMs = (curSettings.autoCloseDays || 7) * 24 * 60 * 60 * 1000;
-        const result = runSlaAutomation(ticketsRef.current, Date.now(), thresholdMs);
+        const result = runSlaAutomation(ticketsRef.current, Date.now(), thresholdMs, {
+          autoEscalate,
+          autoClose,
+        });
         if (result.escalatedTicketIds.length > 0) {
           notify(`🚨 ${result.escalatedTicketIds.length} tiket otomatis dieskalasi ke Darurat karena melewati batas SLA.`);
         }
@@ -226,6 +295,10 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
     logoutAdmin: useCallback(() => {
       runLogoutAdmin();
       setAdmin(null);
+    }, []),
+    updateAdminName: useCallback((name: string) => {
+      const updated = runUpdateAdminProfileName(name);
+      if (updated) setAdmin(updated);
     }, []),
     handoff: useCallback(async (params: HandoffParams) => {
       const user = await runHandoff(params);

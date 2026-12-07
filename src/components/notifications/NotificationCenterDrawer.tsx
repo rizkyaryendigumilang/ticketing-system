@@ -21,6 +21,7 @@ import {
 } from '../../services/notificationService';
 import type { AppNotification, NotificationType } from '../../types/notification';
 import { useCrm } from '../../context/CrmContext';
+import { formatDateTime } from '../../services/crmLogic';
 
 interface NotificationCenterDrawerProps {
   open: boolean;
@@ -28,7 +29,7 @@ interface NotificationCenterDrawerProps {
 }
 
 export function NotificationCenterDrawer({ open, onClose }: NotificationCenterDrawerProps) {
-  const { data } = useCrm();
+  const { data, settings, lang } = useCrm();
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState<AppNotification[]>(getNotifications);
   const [filter, setFilter] = useState<'all' | 'unread' | 'alerts' | 'reminders'>('all');
@@ -225,10 +226,12 @@ export function NotificationCenterDrawer({ open, onClose }: NotificationCenterDr
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-semibold text-ink line-clamp-1">{n.title}</h3>
                     <span className="font-mono text-[10px] text-ink-muted shrink-0">
-                      {new Date(n.createdAt).toLocaleTimeString('id-ID', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatDateTime(
+                        n.createdAt,
+                        settings.timezone || 'Asia/Jakarta',
+                        lang === 'en' ? 'en-US' : 'id-ID',
+                        { hour: '2-digit', minute: '2-digit' },
+                      )}
                     </span>
                   </div>
                   <p className="mt-1 text-ink-muted text-[11px] leading-relaxed line-clamp-2">

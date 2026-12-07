@@ -3,7 +3,11 @@
 import { DEMO_ADMIN, getApp } from '../config/vpsAppsConfig';
 import { compositeKeyOf, userIdFor } from './crmLogic';
 import { getConnection, pb, saveRecord, startSync } from './pbClient';
-import { getData } from './storageService';
+import { clearAdminSecretsFromSettings, getData } from './storageService';
+import { clearApiKeysLocal } from './apiKeyService';
+import { clearAuditLogs } from './auditLogService';
+import { clearNotifications } from './notificationService';
+import { resetTeamToInitial } from './teamService';
 import type { CrmUser, HandoffParams } from '../types/crm';
 
 const ADMIN_KEY = 'vps-crm:admin-session';
@@ -48,8 +52,39 @@ export async function loginAdmin(email: string, password: string): Promise<Admin
 }
 
 export function logoutAdmin() {
+  const session = getAdminSession();
   pb.authStore.clear();
   localStorage.removeItem(ADMIN_KEY);
+  clearAdminSecretsFromSettings();
+  clearApiKeysLocal();
+  if (session?.mode === 'pocketbase') {
+    clearAuditLogs();
+    clearNotifications();
+    resetTeamToInitial();
+  }
+}
+
+export function updateAdminProfileName(name: string): AdminSession | null {
+  const current = getAdminSession();
+  if (!current) return null;
+  const trimmed = name.trim();
+  if (!trimmed) return current;
+  const next: AdminSession = { ...current, name: trimmed };
+  localStorage.setItem(ADMIN_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function changeAdminPassword(oldPassword: string, newPassword: string): Promise<void> {
+  const session = getAdminSession();
+  const recordId = pb.authStore.record?.id;
+  if (!session || session.mode !== 'pocketbase' || !pb.authStore.isValid || !recordId || getConnection() !== 'online') {
+    throw new Error('Kata sandi superuser hanya dapat diubah saat terhubung ke server PocketBase.');
+  }
+  await pb.collection('_superusers').update(recordId, {
+    oldPassword,
+    password: newPassword,
+    passwordConfirm: newPassword,
+  });
 }
 
 /** Just-in-time provisioning: find the user by "{app}:{uid}", create it if missing, then sign in. */

@@ -24,9 +24,9 @@ export function CsatAnalyticsCard({ tickets }: Props) {
     const total = ratedTickets.length;
     if (total === 0) {
       return {
-        avgRating: 5.0,
+        avgRating: 0,
         totalReviews: 0,
-        satisfiedPercent: 100,
+        satisfiedPercent: 0,
         counts: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } as Record<number, number>,
       };
     }
@@ -93,7 +93,7 @@ export function CsatAnalyticsCard({ tickets }: Props) {
           </span>
           <div className="my-2.5 flex items-baseline gap-2 justify-center sm:justify-start">
             <span className="text-3xl font-bold tracking-tight text-ink tabular-nums">
-              {stats.avgRating}
+              {stats.totalReviews > 0 ? stats.avgRating : '—'}
             </span>
             <span className="text-xs text-ink-muted tabular-nums">/ 5.0</span>
           </div>
@@ -121,12 +121,14 @@ export function CsatAnalyticsCard({ tickets }: Props) {
           </span>
           <div className="my-2.5 flex items-baseline gap-1.5">
             <span className="text-3xl font-bold tracking-tight text-emerald-600 tabular-nums">
-              {stats.satisfiedPercent}%
+              {stats.totalReviews > 0 ? `${stats.satisfiedPercent}%` : '—'}
             </span>
             <ThumbsUp className="h-4 w-4 text-emerald-600" />
           </div>
           <p className="text-xs text-ink-muted leading-relaxed">
-            {stats.counts[5] + stats.counts[4]} dari {stats.totalReviews || 1} pelapor puas dengan penyelesaian tiket.
+            {stats.totalReviews > 0
+              ? `${stats.counts[5] + stats.counts[4]} dari ${stats.totalReviews} pelapor puas dengan penyelesaian tiket.`
+              : 'Belum ada penilaian kepuasan dari pelapor.'}
           </p>
         </div>
 

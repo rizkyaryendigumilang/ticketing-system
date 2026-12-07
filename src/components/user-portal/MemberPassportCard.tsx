@@ -126,7 +126,7 @@ export function MemberPassportCard({ user, isOpen, onClose }: Props) {
           <button
             type="button"
             onClick={handleCopyId}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-ink py-2.5 text-xs font-semibold text-white shadow-xs hover:opacity-90 active:scale-[0.98] transition-transform"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-ink py-2.5 text-xs font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-[0.98] transition-transform"
           >
             {copied ? (
               <>

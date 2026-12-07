@@ -109,7 +109,7 @@ export function InviteMemberModal({ open, onClose, onInvite }: InviteMemberModal
                 onClick={() => toggleApp('all')}
                 className={`rounded px-2.5 py-1 font-mono text-[11px] font-semibold border transition-colors ${
                   selectedApps.includes('all')
-                    ? 'bg-ink text-white border-ink'
+                    ? 'bg-ink text-canvas border-ink'
                     : 'bg-canvas text-ink-muted border-line hover:border-ink'
                 }`}
               >
@@ -124,7 +124,7 @@ export function InviteMemberModal({ open, onClose, onInvite }: InviteMemberModal
                     onClick={() => toggleApp(app.id)}
                     className={`rounded px-2.5 py-1 font-mono text-[11px] font-medium border transition-colors ${
                       isSelected
-                        ? 'bg-ink text-white border-ink'
+                        ? 'bg-ink text-canvas border-ink'
                         : 'bg-canvas text-ink-muted border-line hover:border-ink'
                     }`}
                   >
@@ -145,7 +145,7 @@ export function InviteMemberModal({ open, onClose, onInvite }: InviteMemberModal
             </button>
             <button
               type="submit"
-              className="rounded bg-ink px-4 py-1.5 font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all"
+              className="rounded bg-ink px-4 py-1.5 font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
             >
               Kirim Undangan
             </button>

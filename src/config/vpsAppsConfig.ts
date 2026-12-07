@@ -1,6 +1,7 @@
 import type { AppSource, CannedResponse, HandoffParams, TicketCategory, TicketPriority, TicketStatus } from '../types/crm';
-import { SEED_APPS } from './seedData.ts';
+import { HELPDESK_URL, PB_PORT, SEED_APPS, VPS_HOST, VPS_ORIGIN } from './seedData.ts';
 
+export { HELPDESK_URL, PB_PORT, VPS_HOST, VPS_ORIGIN };
 export const VPS_APPS: AppSource[] = SEED_APPS;
 
 // shortcut: demo credentials ship in the bundle and only work while PocketBase is offline.
@@ -87,13 +88,13 @@ export const CANNED_RESPONSES: CannedResponse[] = [
 
 // Accounts used by the integration simulator and the simulation bar.
 export const DEMO_ACCOUNTS: HandoffParams[] = [
-  { app: 'snackloop', uid: 'staff1', name: 'Rina (Staff Rekap)', role: 'Staff Rekap & Transaksi Harian', fromUrl: 'https://43.156.236.102/snackloop/rekap-harian' },
-  { app: 'snackloop', uid: 'admin_kiky', name: 'Kiky', role: 'Super Admin Owner', fromUrl: 'https://43.156.236.102/snackloop/laporan' },
-  { app: 'recruiter', uid: 'employer@demo.com', name: 'CV Sumber Rejeki', role: 'Employer UMKM', fromUrl: 'https://43.156.236.102/recruiter/employer/dashboard' },
-  { app: 'recruiter', uid: 'kandidat@demo.com', name: 'Dimas Pratama', role: 'Candidate', fromUrl: 'https://43.156.236.102/recruiter/profile/cv' },
-  { app: 'wedding', uid: 'admin@wedding.local', name: 'Sekar Ayu', role: 'Owner Web Acara', fromUrl: 'https://43.156.236.102/wedding/guests' },
-  { app: 'life-planner', uid: 'kiky@lifeplanner.local', name: 'Kiky', role: 'User / Superadmin', fromUrl: 'https://43.156.236.102/life-planner/habits' },
-  { app: 'ai-endurance', uid: 'kipchoge@berlin.org', name: 'Eliud Kipchoge', role: 'Athlete', fromUrl: 'https://43.156.236.102:8445/dashboard.html' },
-  { app: 'kept', uid: 'user@kept.local', name: 'Vault User', role: 'Vault User', fromUrl: 'https://43.156.236.102/kept/' },
-  { app: 'diskon-bot', uid: '8503838227', name: 'Member 8503838227', role: 'Bot Member', fromUrl: 'https://43.156.236.102/diskon-bot/' },
+  { app: 'snackloop', uid: 'staff1', name: 'Rina (Staff Rekap)', role: 'Staff Rekap & Transaksi Harian', fromUrl: `${VPS_ORIGIN}/snackloop/rekap-harian` },
+  { app: 'snackloop', uid: 'admin_kiky', name: 'Kiky', role: 'Super Admin Owner', fromUrl: `${VPS_ORIGIN}/snackloop/laporan` },
+  { app: 'recruiter', uid: 'employer@demo.com', name: 'CV Sumber Rejeki', role: 'Employer UMKM', fromUrl: `${VPS_ORIGIN}/recruiter/employer/dashboard` },
+  { app: 'recruiter', uid: 'kandidat@demo.com', name: 'Dimas Pratama', role: 'Candidate', fromUrl: `${VPS_ORIGIN}/recruiter/profile/cv` },
+  { app: 'wedding', uid: 'admin@wedding.local', name: 'Sekar Ayu', role: 'Owner Web Acara', fromUrl: `${VPS_ORIGIN}/wedding/guests` },
+  { app: 'life-planner', uid: 'kiky@lifeplanner.local', name: 'Kiky', role: 'User / Superadmin', fromUrl: `${VPS_ORIGIN}/life-planner/habits` },
+  { app: 'ai-endurance', uid: 'kipchoge@berlin.org', name: 'Eliud Kipchoge', role: 'Athlete', fromUrl: `${VPS_ORIGIN}:8445/dashboard.html` },
+  { app: 'kept', uid: 'user@kept.local', name: 'Vault User', role: 'Vault User', fromUrl: `${VPS_ORIGIN}/kept/` },
+  { app: 'diskon-bot', uid: '8503838227', name: 'Member 8503838227', role: 'Bot Member', fromUrl: `${VPS_ORIGIN}/diskon-bot/` },
 ];

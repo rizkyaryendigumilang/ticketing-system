@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   FileText,
   Download,
@@ -15,11 +15,14 @@ import {
 } from 'lucide-react';
 import {
   getAuditLogs,
+  subscribeAuditLogs,
   clearAuditLogs,
   exportAuditLogs,
   type AuditLogEntry,
   type AuditAction,
 } from '../../../services/auditLogService';
+import { useCrm } from '../../../context/CrmContext';
+import { formatDateTime } from '../../../services/crmLogic';
 
 const ACTION_LABELS: Record<AuditAction, { label: string; color: string; icon: React.ComponentType<{ className?: string }> }> = {
   ticket_status_change: { label: 'Status Tiket', color: 'bg-blue-500/15 text-blue-400 border-blue-500/30', icon: Clock },
@@ -38,9 +41,15 @@ const ACTION_LABELS: Record<AuditAction, { label: string; color: string; icon: R
 };
 
 export function AuditLogTab() {
+  const { settings, lang } = useCrm();
   const [logs, setLogs] = useState<AuditLogEntry[]>(() => getAuditLogs());
   const [searchTerm, setSearchTerm] = useState('');
   const [filterAction, setFilterAction] = useState<string>('all');
+
+  useEffect(() => {
+    setLogs(getAuditLogs());
+    return subscribeAuditLogs(() => setLogs(getAuditLogs()));
+  }, []);
 
   const filteredLogs = useMemo(() => {
     return logs.filter((log) => {
@@ -94,7 +103,7 @@ export function AuditLogTab() {
             type="button"
             onClick={() => handleExport('csv')}
             disabled={logs.length === 0}
-            className="inline-flex items-center gap-1.5 rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded border border-line bg-panel px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle disabled:opacity-50 transition-colors"
           >
             <Download className="h-3.5 w-3.5 text-emerald-500" />
             Ekspor CSV
@@ -103,7 +112,7 @@ export function AuditLogTab() {
             type="button"
             onClick={() => handleExport('json')}
             disabled={logs.length === 0}
-            className="inline-flex items-center gap-1.5 rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded border border-line bg-panel px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle disabled:opacity-50 transition-colors"
           >
             <FileText className="h-3.5 w-3.5 text-blue-500" />
             JSON
@@ -129,7 +138,7 @@ export function AuditLogTab() {
             placeholder="Cari berdasarkan nama aktor, nomor tiket, atau detail aktivitas..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full rounded border border-line bg-surface pl-8 pr-3 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-emerald-500 focus:outline-none"
+            className="w-full rounded border border-line bg-canvas pl-8 pr-3 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-emerald-500 focus:outline-none"
           />
         </div>
 
@@ -137,7 +146,7 @@ export function AuditLogTab() {
           <select
             value={filterAction}
             onChange={(e) => setFilterAction(e.target.value)}
-            className="w-full rounded border border-line bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-emerald-500 focus:outline-none"
+            className="w-full rounded border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink focus:border-emerald-500 focus:outline-none"
           >
             <option value="all">Semua Jenis Aksi ({logs.length})</option>
             <option value="ticket_status_change">Perubahan Status Tiket</option>
@@ -152,7 +161,7 @@ export function AuditLogTab() {
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto rounded border border-line bg-surface">
+      <div className="overflow-x-auto rounded border border-line bg-panel">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-line bg-subtle/50 text-[11px] font-medium text-ink-muted uppercase">
             <tr>
@@ -181,13 +190,18 @@ export function AuditLogTab() {
                 return (
                   <tr key={log.id} className="hover:bg-subtle/40 transition-colors">
                     <td className="px-3 py-2.5 whitespace-nowrap text-ink-muted font-mono text-[11px]">
-                      {new Date(log.timestamp).toLocaleString('id-ID', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit',
-                      })}
+                      {formatDateTime(
+                        log.timestamp,
+                        settings.timezone || 'Asia/Jakarta',
+                        lang === 'en' ? 'en-US' : 'id-ID',
+                        {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        },
+                      )}
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
                       <div className="font-medium text-ink">{log.actorName}</div>

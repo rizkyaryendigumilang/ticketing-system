@@ -50,7 +50,7 @@ export function AdminTicketDetailPage() {
           <p className="text-sm font-semibold text-ink">Tiket tidak ditemukan.</p>
           <Link
             to="/admin/tickets"
-            className="mt-3 inline-flex items-center gap-1.5 rounded bg-ink px-3 py-1.5 text-xs font-semibold text-white"
+            className="mt-3 inline-flex items-center gap-1.5 rounded bg-ink px-3 py-1.5 text-xs font-semibold text-canvas"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Kembali ke Kotak Masuk
