@@ -2,9 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  bulkUpdateTickets,
   changeTicket,
   createTicket,
   markSolvedByRequester,
+  mergeTickets,
   replyToTicket,
   solveTicket,
   submitSatisfactionFeedback,
@@ -205,4 +207,69 @@ test('replyToTicket fills fallback body for attachment-only replies and admin ch
         op.item.body.includes('mengubah status ke'),
     );
   assert.equal(sysOp?.asAdmin, true);
+});
+
+test('bulkUpdateTickets updates status, priority, and assignee across multiple tickets', () => {
+  const t1 = createTicket(demoUser, {
+    subject: 'Bulk A',
+    description: 'Desc A',
+    category: 'bug_error',
+    priority: 'low',
+    attachments: [],
+  });
+  const t2 = createTicket(demoUser, {
+    subject: 'Bulk B',
+    description: 'Desc B',
+    category: 'other',
+    priority: 'medium',
+    attachments: [],
+  });
+
+  const updated = bulkUpdateTickets(
+    [t1, t2],
+    {
+      status: 'in_progress',
+      priority: 'high',
+      assignee: { id: 'ag_1', name: 'Dewi Agent', role: 'agent' },
+    },
+    adminActor,
+  );
+  assert.equal(updated, 2);
+
+  const cur1 = getData().tickets.find((t) => t.id === t1.id)!;
+  const cur2 = getData().tickets.find((t) => t.id === t2.id)!;
+  assert.equal(cur1.status, 'in_progress');
+  assert.equal(cur1.priority, 'high');
+  assert.equal(cur2.assignedToName, 'Dewi Agent');
+});
+
+test('mergeTickets consolidates duplicate context into primary ticket and closes duplicate', () => {
+  const primary = createTicket(demoUser, {
+    subject: 'Primary issue',
+    description: 'Main description',
+    category: 'bug_error',
+    priority: 'high',
+    attachments: [],
+  });
+  const duplicate = createTicket(demoUser, {
+    subject: 'Duplicate report',
+    description: 'Same bug happens again',
+    category: 'bug_error',
+    priority: 'medium',
+    attachments: [],
+  });
+  replyToTicket(duplicate, requesterActor, 'Extra error detail on duplicate');
+  const dupMsgs = getData().messages.filter((m) => m.ticketId === duplicate.id);
+
+  mergeTickets(primary, duplicate, dupMsgs, adminActor);
+
+  const updatedDup = getData().tickets.find((t) => t.id === duplicate.id)!;
+  assert.equal(updatedDup.status, 'closed');
+  assert.ok(updatedDup.resolutionSummary?.includes(primary.ticketNumber));
+
+  const primaryInternalNote = getData().messages.find(
+    (m) => m.ticketId === primary.id && m.isInternalNote && m.body.includes(duplicate.ticketNumber),
+  );
+  assert.ok(primaryInternalNote);
+  assert.ok(primaryInternalNote.body.includes('Extra error detail on duplicate'));
 });

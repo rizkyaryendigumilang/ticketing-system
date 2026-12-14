@@ -1,6 +1,6 @@
 /**
  * VPS Helpdesk Floating Widget Embed
- * Attributes: data-app, data-uid, data-name, data-role, data-color, data-label, data-ts, data-sig
+ * Attributes: data-app, data-uid, data-name, data-role, data-color, data-label, data-ts, data-sig, data-mode (drawer | link)
  */
 (function () {
   var script = document.currentScript;
@@ -16,6 +16,7 @@
   var label = (script.getAttribute('data-label') || 'Butuh Bantuan').trim();
   var ts = (script.getAttribute('data-ts') || '').trim();
   var sig = (script.getAttribute('data-sig') || '').trim();
+  var mode = (script.getAttribute('data-mode') || 'drawer').trim();
 
   var baseUrl = '';
   try {
@@ -25,7 +26,7 @@
     baseUrl = window.location.origin;
   }
 
-  function buildHandoffUrl(newTicket) {
+  function buildHandoffUrl(newTicket, embed) {
     var params = new URLSearchParams({
       app: appId,
       uid: uid,
@@ -36,6 +37,7 @@
     if (newTicket) params.set('new', '1');
     if (ts) params.set('ts', ts);
     if (sig) params.set('sig', sig);
+    if (embed) params.set('embed', '1');
     return baseUrl + '/handoff?' + params.toString();
   }
 
@@ -48,74 +50,126 @@
 
     var style = document.createElement('style');
     style.textContent = [
-      ':host{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;}',
-      '.wrap{display:flex;flex-direction:column;align-items:flex-end;gap:10px;}',
-      '.card{display:none;width:270px;background:#ffffff;color:#0f172a;border:1px solid #e2e8f0;border-radius:14px;padding:14px;box-shadow:0 16px 36px rgba(15,23,42,.16);}',
-      '.card.open{display:block;}',
-      '.title{font-size:13px;font-weight:700;margin:0 0 4px;}',
-      '.desc{font-size:12px;color:#475569;margin:0 0 12px;line-height:1.45;}',
-      '.actions{display:flex;flex-direction:column;gap:8px;}',
-      '.link{display:block;text-align:center;text-decoration:none;font-size:12px;font-weight:600;padding:8px 12px;border-radius:8px;background:#0f172a;color:#ffffff;}',
-      '.link.secondary{background:#f1f5f9;color:#0f172a;border:1px solid #cbd5e1;}',
-      '.trigger{display:inline-flex;align-items:center;gap:8px;border:none;border-radius:9999px;padding:10px 16px;font-size:13px;font-weight:600;color:#ffffff;cursor:pointer;box-shadow:0 10px 24px rgba(15,23,42,.22);}',
-      '.trigger:focus-visible{outline:2px solid #0f172a;outline-offset:2px;}',
+      '.wrap{position:relative;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}',
+      '.btn{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border:0;border-radius:999px;background:' + accent + ';color:#fff;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 10px 25px -5px rgba(0,0,0,0.3);transition:transform 0.15s ease,opacity 0.15s ease;}',
+      '.btn:hover{transform:translateY(-2px);}',
+      '.menu{position:absolute;right:0;bottom:52px;width:248px;background:#fff;color:#111;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 16px 32px rgba(0,0,0,0.16);padding:8px;display:none;flex-direction:column;gap:4px;}',
+      '.menu.open{display:flex;}',
+      '.menu-head{padding:8px 10px;border-bottom:1px solid #f3f4f6;margin-bottom:4px;}',
+      '.menu-title{font-size:12px;font-weight:700;color:#111;}',
+      '.menu-sub{font-size:11px;color:#6b7280;margin-top:2px;}',
+      '.item{display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;text-align:left;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:#111;font-size:12px;font-weight:500;cursor:pointer;text-decoration:none;}',
+      '.item:hover{background:#f3f4f6;}',
+      '.drawer{position:fixed;right:20px;bottom:76px;width:min(420px,calc(100vw - 24px));height:min(620px,calc(100vh - 108px));background:#fff;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 24px 48px rgba(0,0,0,0.22);display:none;flex-direction:column;overflow:hidden;z-index:2147483001;}',
+      '.drawer.open{display:flex;}',
+      '.drawer-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:' + accent + ';color:#fff;font-size:12px;font-weight:600;}',
+      '.drawer-actions{display:flex;align-items:center;gap:6px;}',
+      '.drawer-btn{border:1px solid rgba(255,255,255,0.25);background:rgba(255,255,255,0.12);color:#fff;border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer;text-decoration:none;}',
+      '.drawer-frame{flex:1;width:100%;border:0;background:#f8fafc;}',
     ].join('');
 
     var wrap = document.createElement('div');
     wrap.className = 'wrap';
 
-    var card = document.createElement('div');
-    card.className = 'card';
-    card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-label', 'Helpdesk Support');
+    var drawer = document.createElement('div');
+    drawer.className = 'drawer';
+    drawer.setAttribute('role', 'dialog');
+    drawer.setAttribute('aria-label', 'Panel Bantuan');
 
-    var title = document.createElement('p');
-    title.className = 'title';
-    title.textContent = 'Pusat Bantuan (' + appId + ')';
+    var drawerBar = document.createElement('div');
+    drawerBar.className = 'drawer-bar';
+    var drawerTitle = document.createElement('span');
+    drawerTitle.textContent = label + ' (' + appId + ')';
+    var drawerActions = document.createElement('div');
+    drawerActions.className = 'drawer-actions';
+    var extLink = document.createElement('a');
+    extLink.className = 'drawer-btn';
+    extLink.target = '_blank';
+    extLink.rel = 'noopener noreferrer';
+    extLink.href = buildHandoffUrl(false, false);
+    extLink.textContent = 'Tab Baru';
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'drawer-btn';
+    closeBtn.textContent = 'Tutup';
+    drawerActions.appendChild(extLink);
+    drawerActions.appendChild(closeBtn);
+    drawerBar.appendChild(drawerTitle);
+    drawerBar.appendChild(drawerActions);
 
-    var desc = document.createElement('p');
-    desc.className = 'desc';
-    desc.textContent = 'Halo ' + userName + ', laporkan kendala atau pantau status tiket Anda.';
+    var iframe = document.createElement('iframe');
+    iframe.className = 'drawer-frame';
+    iframe.title = 'Portal Bantuan Helpdesk';
+    drawer.appendChild(drawerBar);
+    drawer.appendChild(iframe);
 
-    var actions = document.createElement('div');
-    actions.className = 'actions';
+    var menu = document.createElement('div');
+    menu.className = 'menu';
 
-    var newLink = document.createElement('a');
-    newLink.className = 'link';
-    newLink.style.backgroundColor = accent;
-    newLink.href = buildHandoffUrl(true);
-    newLink.target = '_blank';
-    newLink.rel = 'noopener noreferrer';
-    newLink.textContent = 'Buat Tiket Baru';
+    var head = document.createElement('div');
+    head.className = 'menu-head';
+    var headTitle = document.createElement('div');
+    headTitle.className = 'menu-title';
+    headTitle.textContent = 'Pusat Bantuan';
+    var headSub = document.createElement('div');
+    headSub.className = 'menu-sub';
+    headSub.textContent = userName + ' (' + appId + ')';
+    head.appendChild(headTitle);
+    head.appendChild(headSub);
+    menu.appendChild(head);
 
-    var portalLink = document.createElement('a');
-    portalLink.className = 'link secondary';
-    portalLink.href = buildHandoffUrl(false);
-    portalLink.target = '_blank';
-    portalLink.rel = 'noopener noreferrer';
-    portalLink.textContent = 'Lihat Tiket Saya';
+    function openAction(newTicket) {
+      menu.classList.remove('open');
+      if (mode === 'link') {
+        window.open(buildHandoffUrl(newTicket, false), '_blank', 'noopener,noreferrer');
+        return;
+      }
+      var targetUrl = buildHandoffUrl(newTicket, true);
+      if (iframe.src !== targetUrl) iframe.src = targetUrl;
+      extLink.href = buildHandoffUrl(newTicket, false);
+      drawer.classList.add('open');
+    }
 
-    actions.appendChild(newLink);
-    actions.appendChild(portalLink);
-    card.appendChild(title);
-    card.appendChild(desc);
-    card.appendChild(actions);
+    var newBtn = document.createElement('button');
+    newBtn.type = 'button';
+    newBtn.className = 'item';
+    newBtn.textContent = '+ Laporkan Kendala Baru';
+    newBtn.onclick = function () { openAction(true); };
 
-    var trigger = document.createElement('button');
-    trigger.type = 'button';
-    trigger.className = 'trigger';
-    trigger.style.backgroundColor = accent;
-    trigger.setAttribute('aria-expanded', 'false');
-    trigger.textContent = '?  ' + label;
-    trigger.addEventListener('click', function () {
-      var isOpen = card.classList.toggle('open');
-      trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-      newLink.href = buildHandoffUrl(true);
-      portalLink.href = buildHandoffUrl(false);
+    var listBtn = document.createElement('button');
+    listBtn.type = 'button';
+    listBtn.className = 'item';
+    listBtn.textContent = 'Lihat Daftar Tiket Saya';
+    listBtn.onclick = function () { openAction(false); };
+
+    menu.appendChild(newBtn);
+    menu.appendChild(listBtn);
+
+    closeBtn.onclick = function () {
+      drawer.classList.remove('open');
+    };
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.setAttribute('aria-label', label);
+    btn.textContent = label;
+    btn.onclick = function (e) {
+      e.stopPropagation();
+      if (drawer.classList.contains('open')) {
+        drawer.classList.remove('open');
+        return;
+      }
+      menu.classList.toggle('open');
+    };
+
+    document.addEventListener('click', function () {
+      menu.classList.remove('open');
     });
 
-    wrap.appendChild(card);
-    wrap.appendChild(trigger);
+    wrap.appendChild(drawer);
+    wrap.appendChild(menu);
+    wrap.appendChild(btn);
     shadow.appendChild(style);
     shadow.appendChild(wrap);
     document.body.appendChild(host);

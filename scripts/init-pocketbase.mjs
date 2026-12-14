@@ -6,13 +6,15 @@
  *   ./pocketbase superuser upsert admin@crm.local "Admin@CRM123!"
  * Credentials are read from .env (PB_SUPERUSER_EMAIL / PB_SUPERUSER_PASSWORD).
  */
+import crypto from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import PocketBase from 'pocketbase';
 import { COLLECTIONS, reconcileCollectionSchema, toPbRecord } from '../src/config/pbSchema.ts';
 import { SEED_APPS, buildSeed } from '../src/config/seedData.ts';
+import { KB_ARTICLES } from '../src/config/knowledgeBaseData.ts';
 import { CANNED_RESPONSES } from '../src/config/vpsAppsConfig.ts';
-import { DEFAULT_SETTINGS, PUBLIC_CONFIG_ID, extractPublicConfig } from '../src/services/storageService.ts';
+import { DEFAULT_SETTINGS, PUBLIC_CONFIG_ID, SYSTEM_SETTINGS_ID, extractPublicConfig } from '../src/services/storageService.ts';
 
 const envFile = fileURLToPath(new URL('../.env', import.meta.url));
 const env = { ...process.env };
@@ -105,9 +107,18 @@ async function seedIfEmpty(collection, items, label) {
 }
 
 const seed = buildSeed();
+const generatedHandoffSecret = env.PB_HANDOFF_SECRET || crypto.randomBytes(32).toString('hex');
+const enforceSignatures = env.PB_ENFORCE_HANDOFF === 'true';
+const initialSettings = {
+  ...DEFAULT_SETTINGS,
+  handoffSecret: generatedHandoffSecret,
+  enforceHandoffSignatures: enforceSignatures,
+};
 await seedIfEmpty('apps', SEED_APPS, (a) => a.id);
-await seedIfEmpty('public_config', [{ id: PUBLIC_CONFIG_ID, ...extractPublicConfig(DEFAULT_SETTINGS) }], (c) => c.id);
+await seedIfEmpty('system_settings', [{ id: SYSTEM_SETTINGS_ID, ...initialSettings }], () => SYSTEM_SETTINGS_ID);
+await seedIfEmpty('public_config', [{ id: PUBLIC_CONFIG_ID, ...extractPublicConfig(initialSettings) }], (c) => c.id);
 await seedIfEmpty('canned_responses', CANNED_RESPONSES, (c) => c.id);
+await seedIfEmpty('kb_articles', KB_ARTICLES, (k) => k.id);
 await seedIfEmpty('crm_users', seed.users, (u) => u.compositeKey);
 await seedIfEmpty('tickets', seed.tickets, (t) => t.ticketNumber);
 await seedIfEmpty('ticket_messages', seed.messages, (m) => m.id);

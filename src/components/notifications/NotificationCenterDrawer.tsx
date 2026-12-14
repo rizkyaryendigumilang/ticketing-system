@@ -17,7 +17,6 @@ import {
   markAsRead,
   clearNotifications,
   subscribeNotifications,
-  syncTicketAlerts,
 } from '../../services/notificationService';
 import type { AppNotification, NotificationType } from '../../types/notification';
 import { useCrm } from '../../context/CrmContext';
@@ -29,15 +28,10 @@ interface NotificationCenterDrawerProps {
 }
 
 export function NotificationCenterDrawer({ open, onClose }: NotificationCenterDrawerProps) {
-  const { data, settings, lang } = useCrm();
+  const { settings, lang } = useCrm();
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState<AppNotification[]>(getNotifications);
   const [filter, setFilter] = useState<'all' | 'unread' | 'alerts' | 'reminders'>('all');
-
-  useEffect(() => {
-    // Sync ticket alerts when tickets change
-    syncTicketAlerts(data.tickets);
-  }, [data.tickets]);
 
   useEffect(() => {
     setNotifications(getNotifications());

@@ -6,16 +6,31 @@ import {
   generateLatestBackup,
 } from './backupSyncService.ts';
 
-test('backupSyncService manages auto-sync config correctly', () => {
-  const initial = getBackupConfig();
-  assert.equal(typeof initial.autoSyncEnabled, 'boolean');
+test('backupSyncService persists lastBackupAt and lastBackupCount accurately', () => {
+  const origLs = (globalThis as Record<string, unknown>).localStorage;
+  const mem = new Map<string, string>();
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      mem.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+  };
+  try {
+    const prev = getBackupConfig();
+    assert.equal(prev.lastBackupCount, 0);
 
-  const updated = saveBackupConfig({ autoSyncEnabled: false, intervalMinutes: 30 });
-  assert.equal(updated.autoSyncEnabled, false);
-  assert.equal(updated.intervalMinutes, 30);
-
-  // Restore
-  saveBackupConfig({ autoSyncEnabled: true, intervalMinutes: 15 });
+    const ts = Date.now();
+    const updated = saveBackupConfig({ lastBackupAt: ts, lastBackupCount: 7 });
+    assert.equal(updated.lastBackupAt, ts);
+    assert.equal(updated.lastBackupCount, 7);
+    assert.equal(getBackupConfig().lastBackupCount, 7);
+    assert.equal(getBackupConfig().lastBackupAt, ts);
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = origLs;
+  }
 });
 
 test('generateLatestBackup produces valid CSV and JSON for all and personal scopes', async () => {

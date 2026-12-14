@@ -4,10 +4,9 @@
  * while passing PocketBase API requests and Realtime SSE directly to network.
  */
 
-const CACHE_NAME = 'helpdesk-pwa-v2';
+const CACHE_NAME = 'helpdesk-pwa-v3';
 
 const STATIC_PRECACHE = [
-  './',
   './index.html',
   './manifest.webmanifest',
   './icon.svg',
@@ -57,11 +56,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Bypass PocketBase backend API and Realtime SSE
+  // Bypass PocketBase backend API, Realtime SSE, and external embed script widget.js
   if (
     url.pathname.includes('/helpdesk-pb/') ||
     url.pathname.includes('/api/realtime') ||
     url.pathname.startsWith('/api/') ||
+    url.pathname.endsWith('/widget.js') ||
     url.port === '8090' ||
     url.port === '8094' ||
     request.headers.get('accept') === 'text/event-stream'

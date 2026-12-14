@@ -9,8 +9,8 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { Ticket, TicketMessage } from '../../types/crm';
-import { computeTicketSla, timeAgo } from '../../services/crmLogic';
 import { getApp } from '../../config/vpsAppsConfig';
+import { useCrm } from '../../context/CrmContext';
 
 interface Props {
   ticket: Ticket;
@@ -18,8 +18,9 @@ interface Props {
 }
 
 export function TicketTimeline({ ticket, messages = [] }: Props) {
-  const app = getApp(ticket.appId);
-  const sla = computeTicketSla(ticket);
+  const { formatRelTime, ticketSla, findApp } = useCrm();
+  const app = findApp(ticket.appId) ?? getApp(ticket.appId);
+  const sla = ticketSla(ticket);
   const publicReplies = messages.filter((m) => !m.isInternalNote && m.senderRole !== 'system');
 
   return (
@@ -38,7 +39,7 @@ export function TicketTimeline({ ticket, messages = [] }: Props) {
           <div>
             <div className="flex items-center justify-between">
               <span className="font-semibold text-ink">Tiket Dilaporkan</span>
-              <span className="text-[10px] text-ink-muted tabular-nums">{timeAgo(ticket.createdAt)}</span>
+              <span className="text-[10px] text-ink-muted tabular-nums">{formatRelTime(ticket.createdAt)}</span>
             </div>
             <p className="mt-0.5 text-[11px] text-ink-muted">
               Oleh <strong className="text-ink">{ticket.requesterName}</strong> ({ticket.requesterRole}) dari aplikasi{' '}
@@ -82,7 +83,7 @@ export function TicketTimeline({ ticket, messages = [] }: Props) {
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-ink">Aktivitas Diskusi</span>
                 <span className="text-[10px] text-ink-muted tabular-nums">
-                  {timeAgo(publicReplies[publicReplies.length - 1].createdAt)}
+                  {formatRelTime(publicReplies[publicReplies.length - 1].createdAt)}
                 </span>
               </div>
               <p className="mt-0.5 text-[11px] text-ink-muted">
@@ -135,7 +136,7 @@ export function TicketTimeline({ ticket, messages = [] }: Props) {
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-emerald-800 dark:text-emerald-300">Tiket Diselesaikan</span>
                 {ticket.solvedAt && (
-                  <span className="text-[10px] text-emerald-700 tabular-nums">{timeAgo(ticket.solvedAt)}</span>
+                  <span className="text-[10px] text-emerald-700 tabular-nums">{formatRelTime(ticket.solvedAt)}</span>
                 )}
               </div>
               {ticket.resolutionSummary && (

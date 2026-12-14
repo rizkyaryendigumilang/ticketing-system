@@ -13,6 +13,7 @@ export function UserPortalLayout() {
 
   const app = getApp(requester?.appId);
   const returnUrl = requester?.lastSeenUrl ?? app?.appUrl;
+  const isEmbedded = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('vps-crm:embed') === '1';
 
   const userTickets = data.tickets.filter(
     (t) =>
@@ -108,7 +109,7 @@ export function UserPortalLayout() {
               </Link>
             )}
 
-            {returnUrl && (
+            {returnUrl && !isEmbedded && (
               <a
                 href={returnUrl}
                 target="_blank"

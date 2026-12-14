@@ -62,10 +62,6 @@ function AdminGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function PortalGuard({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
-}
-
 function RootRedirect() {
   const { admin, requester, settings } = useCrm();
   if (admin) {
@@ -104,14 +100,7 @@ export default function App() {
         </Route>
 
         {/* Customer Self-Service Portal */}
-        <Route
-          path="/portal"
-          element={
-            <PortalGuard>
-              <UserPortalLayout />
-            </PortalGuard>
-          }
-        >
+        <Route path="/portal" element={<UserPortalLayout />}>
           <Route index element={<PortalHomePage />} />
           <Route path="new" element={<PortalNewTicketPage />} />
           <Route path="ticket/:id" element={<PortalTicketViewPage />} />

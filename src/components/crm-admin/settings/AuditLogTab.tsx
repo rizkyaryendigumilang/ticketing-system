@@ -66,7 +66,7 @@ export function AuditLogTab() {
   }, [logs, filterAction, searchTerm]);
 
   const handleExport = (format: 'csv' | 'json') => {
-    const result = exportAuditLogs(format);
+    const result = exportAuditLogs(format, settings.timezone || 'Asia/Jakarta', lang === 'en' ? 'en-US' : 'id-ID');
     const url = URL.createObjectURL(result.blob);
     const a = document.createElement('a');
     a.href = url;

@@ -48,6 +48,38 @@ export function safeHttpUrl(raw: string | null | undefined): string | undefined 
   }
 }
 
+/** Validates webhook target URLs and blocks loopback, private RFC1918, and link-local hosts (SSRF guard). */
+export function isSafePublicWebhookUrl(raw: string | null | undefined): string | undefined {
+  const safe = safeHttpUrl(raw);
+  if (!safe) return undefined;
+  try {
+    const host = new URL(safe).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!host || !host.includes('.')) return undefined;
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.internal') ||
+      host === '::1' ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd')
+    ) {
+      return undefined;
+    }
+    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (ipv4) {
+      const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+      if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) {
+        return undefined;
+      }
+    }
+    return safe;
+  } catch {
+    return undefined;
+  }
+}
+
 export type HandoffResult = { ok: true; params: HandoffParams } | { ok: false; error: string };
 
 export function parseHandoff(search: URLSearchParams, knownAppIds: string[]): HandoffResult {
@@ -199,15 +231,106 @@ export const SLA_DURATIONS: Record<TicketPriority, number> = {
   low: 48 * 3600 * 1000,     // 48 jam
 };
 
-export function computeTicketSla(ticket: Ticket, now = Date.now()): SlaInfo {
-  const durationMs = SLA_DURATIONS[ticket.priority] || SLA_DURATIONS.medium;
+export interface SlaPolicy {
+  hours?: Partial<Record<TicketPriority, number>>;
+  businessHoursOnly?: boolean;
+  workStartHour?: number;
+  workEndHour?: number;
+  workDays?: number[];
+  timeZone?: string;
+}
+
+const WEEKDAY_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+function getZonedClock(ms: number, dtf: Intl.DateTimeFormat) {
+  const parts = dtf.formatToParts(new Date(ms));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  return {
+    weekday: WEEKDAY_INDEX[get('weekday')] ?? 1,
+    hour: Number(get('hour')) % 24,
+    minute: Number(get('minute')),
+    second: Number(get('second')),
+  };
+}
+
+/** Computes elapsed business milliseconds between startMs and endMs respecting timezone and work schedule. */
+export function computeElapsedBusinessMs(startMs: number, endMs: number, policy?: SlaPolicy): number {
+  if (endMs <= startMs) return 0;
+  if (!policy?.businessHoursOnly) return endMs - startMs;
+
+  const workStart = Math.max(0, Math.min(23, Number(policy.workStartHour ?? 9)));
+  const workEnd = Math.max(workStart + 1, Math.min(24, Number(policy.workEndHour ?? 17)));
+  const workDays = new Set(policy.workDays?.length ? policy.workDays : [1, 2, 3, 4, 5]);
+  const tz = policy.timeZone || 'Asia/Jakarta';
+  let dtf: Intl.DateTimeFormat;
+  try {
+    dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+  } catch {
+    dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Jakarta',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+  }
+
+  let cursor = startMs;
+  let elapsed = 0;
+  const startSec = workStart * 3600;
+  const endSec = workEnd * 3600;
+
+  // Jump day-by-day segments in target timezone (max 4000 iterations covers > 10 years safely)
+  for (let iter = 0; iter < 4000 && cursor < endMs; iter++) {
+    const c = getZonedClock(cursor, dtf);
+    const secOfDay = c.hour * 3600 + c.minute * 60 + c.second;
+    const msPastSec = cursor % 1000;
+    const toMidnightMs = Math.max(1000, (86400 - secOfDay) * 1000 - msPastSec);
+
+    if (!workDays.has(c.weekday) || secOfDay >= endSec) {
+      cursor = Math.min(endMs, cursor + toMidnightMs);
+      continue;
+    }
+    if (secOfDay < startSec) {
+      const toWorkStartMs = (startSec - secOfDay) * 1000 - msPastSec;
+      cursor = Math.min(endMs, cursor + Math.max(1000, toWorkStartMs));
+      continue;
+    }
+    const toWorkEndMs = Math.max(1000, (endSec - secOfDay) * 1000 - msPastSec);
+    const stepMs = Math.min(endMs - cursor, toWorkEndMs);
+    elapsed += stepMs;
+    cursor += stepMs;
+  }
+
+  return elapsed;
+}
+
+export function computeTicketSla(ticket: Ticket, now = Date.now(), policy?: SlaPolicy): SlaInfo {
+  const customHours = Number(policy?.hours?.[ticket.priority]);
+  const durationMs = customHours > 0 ? customHours * 3_600_000 : SLA_DURATIONS[ticket.priority] || SLA_DURATIONS.medium;
   const createdMs = Date.parse(ticket.createdAt);
   const deadline = createdMs + durationMs;
 
-  // If already solved or closed, check if solved within deadline
   if (ticket.status === 'solved' || ticket.status === 'closed') {
     const solvedMs = ticket.solvedAt ? Date.parse(ticket.solvedAt) : Date.parse(ticket.updatedAt || ticket.createdAt);
-    const achieved = solvedMs <= deadline;
+    const elapsed = computeElapsedBusinessMs(createdMs, solvedMs, policy);
+    const achieved = elapsed <= durationMs;
     return {
       deadline,
       durationMs,
@@ -217,7 +340,8 @@ export function computeTicketSla(ticket: Ticket, now = Date.now()): SlaInfo {
     };
   }
 
-  const remainingMs = deadline - now;
+  const elapsedMs = computeElapsedBusinessMs(createdMs, now, policy);
+  const remainingMs = durationMs - elapsedMs;
   if (remainingMs <= 0) {
     const overdueMinutes = Math.abs(Math.round(remainingMs / 60_000));
     return {
@@ -273,12 +397,30 @@ export function computeStats(tickets: Ticket[], now = Date.now()) {
   };
 }
 
+/** Formats an ISO timestamp or epoch ms as YYYY-MM-DD in the given IANA timezone. */
+export function toDateKey(isoOrMs: string | number | Date, timeZone = 'Asia/Jakarta'): string {
+  const date = isoOrMs instanceof Date ? isoOrMs : new Date(isoOrMs);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
 export interface DailyTrendPoint {
   dateKey: string;      // "2026-11-13"
   label: string;        // "13 Nov"
   fullDate: string;     // "13 Nov 2026"
   created: number;
   solved: number;
+  open: number;
+  inProgress: number;
 }
 
 export interface DashboardAnalytics {
@@ -303,6 +445,7 @@ export function computeTrendMetrics(
   tickets: Ticket[],
   days: number = 7,
   now: number = Date.now(),
+  timeZone: string = 'Asia/Jakarta',
 ): DashboardAnalytics {
   const count = (s: TicketStatus) => tickets.filter((t) => t.status === s).length;
   const openCount = count('open');
@@ -335,14 +478,17 @@ export function computeTrendMetrics(
 
   for (let i = pointsCount - 1; i >= 0; i--) {
     const targetMs = now - i * 86_400_000;
-    const d = new Date(targetMs);
-    const dateKey = d.toISOString().slice(0, 10);
-    const dayNum = d.getDate();
-    const month = monthNames[d.getMonth()];
-    const year = d.getFullYear();
+    const dateKey = toDateKey(targetMs, timeZone);
+    const [yearStr, monthStr, dayStr] = dateKey.split('-');
+    const dayNum = Number(dayStr);
+    const month = monthNames[Number(monthStr) - 1] ?? monthStr;
+    const year = yearStr;
 
-    const created = tickets.filter((t) => t.createdAt && t.createdAt.slice(0, 10) === dateKey).length;
-    const solved = tickets.filter((t) => t.solvedAt && t.solvedAt.slice(0, 10) === dateKey).length;
+    const dayCreated = tickets.filter((t) => t.createdAt && toDateKey(t.createdAt, timeZone) === dateKey);
+    const created = dayCreated.length;
+    const solved = tickets.filter((t) => t.solvedAt && toDateKey(t.solvedAt, timeZone) === dateKey).length;
+    const open = dayCreated.filter((t) => t.status === 'open').length;
+    const inProgress = dayCreated.filter((t) => t.status === 'in_progress' || t.status === 'waiting_on_user').length;
 
     dailyTrends.push({
       dateKey,
@@ -350,6 +496,8 @@ export function computeTrendMetrics(
       fullDate: `${dayNum} ${month} ${year}`,
       created,
       solved,
+      open,
+      inProgress,
     });
   }
 

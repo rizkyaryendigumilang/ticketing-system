@@ -1,6 +1,6 @@
 import { CheckCircle2, Circle, Clock, MessageSquare, ShieldCheck } from 'lucide-react';
 import type { Ticket, TicketMessage } from '../../types/crm';
-import { timeAgo } from '../../services/crmLogic';
+import { useCrm } from '../../context/CrmContext';
 
 interface Props {
   ticket: Ticket;
@@ -8,6 +8,7 @@ interface Props {
 }
 
 export function TicketProgressStepperWidget({ ticket, messages = [] }: Props) {
+  const { formatRelTime } = useCrm();
   const isSolved = ticket.status === 'solved' || ticket.status === 'closed';
   const isInProgress = ticket.status === 'in_progress';
   const isWaitingUser = ticket.status === 'waiting_on_user';
@@ -27,7 +28,7 @@ export function TicketProgressStepperWidget({ ticket, messages = [] }: Props) {
     {
       index: 0,
       title: 'Tiket Diterima',
-      subtitle: `Dilaporkan ${timeAgo(ticket.createdAt)}`,
+      subtitle: `Dilaporkan ${formatRelTime(ticket.createdAt)}`,
       completed: true,
       current: currentStep === 0,
     },
@@ -57,7 +58,7 @@ export function TicketProgressStepperWidget({ ticket, messages = [] }: Props) {
       index: 3,
       title: 'Kendala Selesai',
       subtitle: isSolved
-        ? `Selesai ${ticket.solvedAt ? timeAgo(ticket.solvedAt) : ''}`
+        ? `Selesai ${ticket.solvedAt ? formatRelTime(ticket.solvedAt) : ''}`
         : 'Verifikasi akhir oleh pelapor',
       completed: isSolved,
       current: currentStep === 3,

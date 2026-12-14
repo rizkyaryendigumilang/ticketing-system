@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
-import { computeTicketSla, formatDateTime } from '../../services/crmLogic';
+import { formatDateTime } from '../../services/crmLogic';
 import { useCrm } from '../../context/CrmContext';
 import type { Ticket } from '../../types/crm';
 
@@ -11,8 +11,8 @@ interface Props {
 }
 
 export function SlaBadge({ ticket, className = '', showIcon = true }: Props) {
-  const { settings, lang } = useCrm();
-  const sla = computeTicketSla(ticket);
+  const { settings, lang, ticketSla } = useCrm();
+  const sla = ticketSla(ticket);
 
   let style = 'bg-subtle text-ink-muted border-line/80';
   let Icon = Clock;

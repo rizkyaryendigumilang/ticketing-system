@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addNotification,
   clearNotifications,
   getNotifications,
   markAllAsRead,
@@ -10,31 +9,50 @@ import {
 } from './notificationService.ts';
 import type { Ticket } from '../types/crm.ts';
 
-test('notificationService records, marks read, and clears notifications', () => {
+test('notificationService marks synced alerts read and clears notifications', () => {
   clearNotifications();
   assert.equal(getNotifications().length, 0);
 
-  const notif = addNotification({
-    type: 'system',
-    title: 'Backup Sistem Selesai',
-    message: 'Snapshot SQLite berhasil disimpan ke server VPS.',
-    severity: 'info',
-  });
+  const twoTickets: Ticket[] = [
+    {
+      id: 'tkt_n1',
+      ticketNumber: 'SNK-010',
+      appId: 'snackloop',
+      requesterId: 'usr-1',
+      requesterUid: 'staff1',
+      subject: 'Urgent 1',
+      description: 'desc',
+      category: 'bug_error',
+      priority: 'urgent',
+      status: 'open',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      id: 'tkt_n2',
+      ticketNumber: 'WED-011',
+      appId: 'wedding',
+      requesterId: 'usr-2',
+      requesterUid: 'staff2',
+      subject: 'Urgent 2',
+      description: 'desc',
+      category: 'bug_error',
+      priority: 'urgent',
+      status: 'open',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  ];
 
-  assert.equal(getNotifications().length, 1);
-  assert.equal(notif.read, false);
+  const created = syncTicketAlerts(twoTickets);
+  assert.equal(created.length, 2);
+  assert.ok(created.every((n) => !n.read));
 
-  markAsRead(notif.id);
-  assert.equal(getNotifications()[0].read, true);
+  markAsRead(created[0].id);
+  const afterOneRead = getNotifications();
+  assert.equal(afterOneRead.find((n) => n.id === created[0].id)?.read, true);
+  assert.equal(afterOneRead.find((n) => n.id === created[1].id)?.read, false);
 
-  addNotification({
-    type: 'alert_urgent',
-    title: 'Tiket Baru Darurat',
-    message: 'Kasir SnackLoop mati total.',
-    severity: 'critical',
-  });
-
-  assert.equal(getNotifications().length, 2);
   markAllAsRead();
   assert.ok(getNotifications().every((n) => n.read));
 

@@ -5,7 +5,9 @@
 
 const DB_NAME = 'helpdesk_crm_db';
 const STORE_NAME = 'attachments';
-const DB_VERSION = 1;
+const SNAPSHOT_STORE = 'snapshots';
+const SNAPSHOT_KEY = 'crm_data_v4';
+const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 const memoryFallback = new Map<string, string>();
@@ -23,6 +25,9 @@ function getDb(): Promise<IDBDatabase> {
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           db.createObjectStore(STORE_NAME);
+        }
+        if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
+          db.createObjectStore(SNAPSHOT_STORE);
         }
       };
 
@@ -76,5 +81,33 @@ export async function deleteAttachment(id: string): Promise<void> {
     });
   } catch {
     memoryFallback.delete(id);
+  }
+}
+
+export async function saveSnapshot(data: unknown): Promise<void> {
+  try {
+    const db = await getDb();
+    return new Promise((resolve) => {
+      const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
+      const req = tx.objectStore(SNAPSHOT_STORE).put(data, SNAPSHOT_KEY);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+    });
+  } catch {
+    // Ignore in environments without IndexedDB
+  }
+}
+
+export async function loadSnapshot<T>(): Promise<T | null> {
+  try {
+    const db = await getDb();
+    return new Promise((resolve) => {
+      const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
+      const req = tx.objectStore(SNAPSHOT_STORE).get(SNAPSHOT_KEY);
+      req.onsuccess = () => resolve((req.result as T) || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
   }
 }

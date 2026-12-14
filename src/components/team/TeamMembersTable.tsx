@@ -6,10 +6,11 @@ import { VPS_APPS } from '../../config/vpsAppsConfig';
 interface TeamMembersTableProps {
   members: TeamMember[];
   onRoleChange: (id: string, role: UserRole) => void;
+  onToggleStatus?: (id: string, nextStatus: 'active' | 'suspended') => void;
   onRemove: (id: string) => void;
 }
 
-export function TeamMembersTable({ members, onRoleChange, onRemove }: TeamMembersTableProps) {
+export function TeamMembersTable({ members, onRoleChange, onToggleStatus, onRemove }: TeamMembersTableProps) {
   const getRoleBadge = (role: UserRole) => {
     switch (role) {
       case 'superadmin':
@@ -119,32 +120,45 @@ export function TeamMembersTable({ members, onRoleChange, onRemove }: TeamMember
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
                     m.status === 'active'
                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                      : m.status === 'suspended'
+                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
                       : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                   }`}
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
-                      m.status === 'active' ? 'bg-emerald-600' : 'bg-amber-600'
+                      m.status === 'active' ? 'bg-emerald-600' : m.status === 'suspended' ? 'bg-rose-600' : 'bg-amber-600'
                     }`}
                   />
-                  {m.status === 'active' ? 'Aktif' : 'Terkirim (Invited)'}
+                  {m.status === 'active' ? 'Aktif' : m.status === 'suspended' ? 'Ditangguhkan' : 'Terkirim'}
                 </span>
               </td>
 
               <td className="px-4 py-3 text-right">
                 {m.role !== 'superadmin' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (confirm(`Hapus anggota tim "${m.name}"?`)) {
-                        onRemove(m.id);
-                      }
-                    }}
-                    className="rounded p-1.5 text-ink-muted hover:text-red-600 hover:bg-subtle transition-colors"
-                    title="Hapus dari Tim"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="inline-flex items-center gap-1.5">
+                    {onToggleStatus && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleStatus(m.id, m.status === 'active' ? 'suspended' : 'active')}
+                        className="rounded border border-line bg-panel px-2 py-1 text-[11px] font-medium text-ink-muted hover:text-ink hover:bg-subtle transition-colors"
+                      >
+                        {m.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm(`Hapus anggota tim "${m.name}"?`)) {
+                          onRemove(m.id);
+                        }
+                      }}
+                      className="rounded p-1.5 text-ink-muted hover:text-red-600 hover:bg-subtle transition-colors"
+                      title="Hapus dari Tim"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 )}
               </td>
             </tr>

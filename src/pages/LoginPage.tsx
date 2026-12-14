@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEMO_ACCOUNTS, DEMO_ADMIN, VPS_APPS, getApp } from '../config/vpsAppsConfig';
+import { isLocalDemoAllowed } from '../services/authHandoffService';
 import { useCrm } from '../context/CrmContext';
 import { useToast } from '../context/ToastContext';
 
@@ -53,7 +54,7 @@ export function LoginPage() {
       if (savedRemember && savedIdentity) {
         setIdentity(savedIdentity);
         setRememberMe(true);
-      } else if (connection === 'offline') {
+      } else if (connection === 'offline' && isLocalDemoAllowed()) {
         setIdentity(DEMO_ADMIN.email);
         setPassword(DEMO_ADMIN.password);
       }
@@ -121,10 +122,15 @@ export function LoginPage() {
     }
   };
 
-  // Masuk Portal Pelapor via ID Ekosistem (tanpa kata sandi terpisah)
+  // Masuk Portal Pelapor via ID Ekosistem (diblokir bila server mewajibkan HMAC)
+  const portalManualBlocked = Boolean(settings.enforceHandoffSignatures && connection === 'online');
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    if (portalManualBlocked) {
+      setRegError('Keamanan HMAC aktif: silakan masuk ke helpdesk melalui tombol Bantuan pada aplikasi asal agar tautan bertanda tangan diterbitkan server.');
+      return;
+    }
     if (!regName.trim() || !regUid.trim()) {
       setRegError('Nama lengkap dan ID/Email pelapor wajib diisi.');
       return;
@@ -558,8 +564,16 @@ export function LoginPage() {
               </div>
 
               <div className="rounded-lg bg-subtle p-2.5 text-[11px] text-ink-muted">
-                <span className="font-semibold text-ink">Identitas SSO Komposit:</span> Akun pelapor tidak memerlukan kata sandi terpisah—riwayat tiket otomatis dihubungkan menggunakan{' '}
-                <code className="font-mono text-ink">{'{app}:{uid}'}</code>.
+                {portalManualBlocked ? (
+                  <span className="text-amber-700 dark:text-amber-300 font-medium">
+                    Mode Wajib HMAC aktif: akses pelapor harus dibuka melalui tombol Bantuan terverifikasi pada aplikasi asal.
+                  </span>
+                ) : (
+                  <>
+                    <span className="font-semibold text-ink">Identitas SSO Komposit:</span> Akun pelapor tidak memerlukan kata sandi terpisah—riwayat tiket otomatis dihubungkan menggunakan{' '}
+                    <code className="font-mono text-ink">{'{app}:{uid}'}</code>.
+                  </>
+                )}
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -572,7 +586,7 @@ export function LoginPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={regLoading}
+                  disabled={regLoading || portalManualBlocked}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-4 py-2 text-xs font-semibold text-canvas hover:bg-ink/90 disabled:opacity-50"
                 >
                   {regLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

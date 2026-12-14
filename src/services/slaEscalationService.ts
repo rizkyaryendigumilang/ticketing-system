@@ -1,5 +1,5 @@
 import type { Ticket } from '../types/crm.ts';
-import { computeTicketSla } from './crmLogic.ts';
+import { computeTicketSla, type SlaPolicy } from './crmLogic.ts';
 import { changeTicket, type Actor } from './ticketCrmService.ts';
 import { recordAuditLog } from './auditLogService.ts';
 
@@ -11,6 +11,7 @@ export interface SlaEscalationResult {
 export interface SlaAutomationOptions {
   autoEscalate?: boolean;
   autoClose?: boolean;
+  policy?: SlaPolicy;
 }
 
 export const SLA_DAEMON_ACTOR: Actor = {
@@ -32,7 +33,7 @@ export function runSlaAutomation(
   autoCloseThresholdMs = THREE_DAYS_MS,
   options: SlaAutomationOptions = {},
 ): SlaEscalationResult {
-  const { autoEscalate = true, autoClose = true } = options;
+  const { autoEscalate = true, autoClose = true, policy } = options;
   const result: SlaEscalationResult = {
     escalatedTicketIds: [],
     autoClosedTicketIds: [],
@@ -42,7 +43,7 @@ export function runSlaAutomation(
   for (const ticket of tickets) {
     // 1. SLA Breach Escalation
     if (autoEscalate && (ticket.status === 'open' || ticket.status === 'in_progress')) {
-      const sla = computeTicketSla(ticket, now);
+      const sla = computeTicketSla(ticket, now, policy);
       if (sla.status === 'breached' && ticket.priority !== 'urgent') {
         changeTicket(ticket, { priority: 'urgent' }, SLA_DAEMON_ACTOR, { skipAuditLog: true });
         ticket.priority = 'urgent';

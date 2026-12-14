@@ -40,7 +40,7 @@ type NavItem = {
 };
 
 export function AdminCrmLayout() {
-  const { data, admin, logoutAdmin, pendingAdminChanges, connection, t, lang, setLanguage, settings, updateSettings } = useCrm();
+  const { data, admin, logoutAdmin, pendingAdminChanges, connection, isSuperadminRole, t, lang, setLanguage, settings, updateSettings } = useCrm();
   const { isDark, toggleTheme } = useTheme();
   const toast = useToast();
   const navigate = useNavigate();
@@ -99,9 +99,10 @@ export function AdminCrmLayout() {
     }
   };
 
+  const appsList = data.apps.length ? data.apps : VPS_APPS;
   const stats = computeStats(data.tickets);
-  const appMatrix = countByApp(data.tickets, VPS_APPS.map((a) => a.id));
-  const openCounts = Object.fromEntries(VPS_APPS.map((a) => [a.id, appMatrix[a.id]?.open ?? 0]));
+  const appMatrix = countByApp(data.tickets, appsList.map((a) => a.id));
+  const openCounts = Object.fromEntries(appsList.map((a) => [a.id, appMatrix[a.id]?.open ?? 0]));
   const badgeFor = { open: stats.open > 0 ? stats.open : null } as const;
 
   const handleLogout = () => {
@@ -256,7 +257,7 @@ export function AdminCrmLayout() {
 
               {appsExpanded && (
                 <div className="space-y-0.5 px-2 pb-3">
-                  {VPS_APPS.map((app) => {
+                  {appsList.map((app) => {
                     const count = openCounts[app.id] ?? 0;
                     return (
                       <button
@@ -308,6 +309,9 @@ export function AdminCrmLayout() {
                     <p className="truncate text-xs font-medium text-white">
                       {admin?.name ?? t('nav.adminTitle')}
                     </p>
+                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-neutral-300">
+                      {admin?.role ?? 'superadmin'}
+                    </span>
                     <span
                       className={`inline-block h-1.5 w-1.5 rounded-full ${
                         connection === 'online' ? 'bg-emerald-400' : 'bg-red-400'

@@ -15,16 +15,14 @@ import { useCrm } from '../../../context/CrmContext';
 import { useToast } from '../../../context/ToastContext';
 import {
   getBackupConfig,
-  saveBackupConfig,
   subscribeBackupConfig,
   generateLatestBackup,
   downloadBackupFile,
 } from '../../../services/backupSyncService';
 import { PB_URL } from '../../../services/pbClient';
-import { timeAgo } from '../../../services/crmLogic';
 
 export function StorageTab() {
-  const { data, connection, pendingAdminChanges, settings, resetDemo, adminActor, t } = useCrm();
+  const { data, connection, pendingAdminChanges, settings, resetDemo, adminActor, t, formatRelTime } = useCrm();
   const toast = useToast();
 
   const [backupConfig, setBackupConfig] = useState(getBackupConfig);
@@ -60,17 +58,6 @@ export function StorageTab() {
   const personalTicketsCount = useMemo(() => {
     return data.tickets.filter((t) => t.assignedTo === adminActor.id).length;
   }, [data.tickets, adminActor.id]);
-
-  const handleToggleAutoSync = () => {
-    const updated = saveBackupConfig({
-      autoSyncEnabled: !backupConfig.autoSyncEnabled,
-    });
-    toast.success(
-      updated.autoSyncEnabled
-        ? 'Auto-Sync Backup diaktifkan'
-        : 'Auto-Sync Backup dinonaktifkan',
-    );
-  };
 
   const handleSyncAndDownload = async () => {
     setSyncing(true);
@@ -162,41 +149,30 @@ export function StorageTab() {
       <div className="rounded-lg border border-line bg-panel p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5">
           <div>
-            <h2 className="text-sm font-semibold text-ink">Pusat Backup & Auto-Sync CRM</h2>
+            <h2 className="text-sm font-semibold text-ink">Pusat Ekspor &amp; Cadangan Data CRM</h2>
             <p className="text-xs text-ink-muted mt-0.5">
-              Sinkronkan snapshot data terbaru secara otomatis dan unduh backup dalam format CSV atau JSON.
+              Sinkronkan antrean lokal ke PocketBase lalu unduh salinan data terbaru dalam format CSV atau JSON.
             </p>
           </div>
 
-          {/* Auto-Sync Live Status Pill */}
-          <div className="flex items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+              backupConfig.lastBackupAt
+                ? 'border border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400'
+                : 'border border-line bg-subtle text-ink-muted'
+            }`}
+          >
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                backupConfig.autoSyncEnabled
-                  ? 'border border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400'
-                  : 'border border-line bg-subtle text-ink-muted'
+              className={`h-1.5 w-1.5 rounded-full ${
+                backupConfig.lastBackupAt ? 'bg-emerald-500' : 'bg-neutral-400'
               }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  backupConfig.autoSyncEnabled ? 'bg-emerald-500' : 'bg-neutral-400'
-                }`}
-              />
-              <span>
-                {backupConfig.autoSyncEnabled
-                  ? `Auto-Sync Aktif · Sinkron: ${backupConfig.lastBackupAt ? timeAgo(new Date(backupConfig.lastBackupAt).toISOString()) : 'Baru saja'}`
-                  : 'Auto-Sync Dinonaktifkan'}
-              </span>
+            />
+            <span>
+              {backupConfig.lastBackupAt
+                ? `Ekspor terakhir: ${formatRelTime(new Date(backupConfig.lastBackupAt).toISOString())} (${backupConfig.lastBackupCount} tiket)`
+                : 'Belum pernah diekspor dari browser ini'}
             </span>
-
-            <button
-              type="button"
-              onClick={handleToggleAutoSync}
-              className="text-xs font-semibold text-ink underline hover:text-ink-muted"
-            >
-              {backupConfig.autoSyncEnabled ? 'Matikan' : 'Aktifkan'}
-            </button>
-          </div>
+          </span>
         </div>
 
         {/* Backup Scope and Format Selection */}

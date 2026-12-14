@@ -8,9 +8,12 @@ export type AdminMetaCollectionName =
   | 'public_config'
   | 'canned_responses'
   | 'team_members'
+  | 'agents'
   | 'api_keys'
   | 'audit_logs'
-  | 'notifications';
+  | 'notifications'
+  | 'kb_articles'
+  | 'ticket_presence';
 export type CollectionName = CoreCollectionName | AdminMetaCollectionName;
 
 const PB_ID_RE = /^[a-z0-9]{15}$/;
@@ -50,6 +53,9 @@ export const FIELD_MAP: Record<CollectionName, Record<string, string>> = {
     telegramEnabled: 'telegram_enabled', telegramBotToken: 'telegram_bot_token', telegramChatId: 'telegram_chat_id',
     notifyOnUrgentOnly: 'notify_on_urgent_only', desktopNotificationSound: 'desktop_notification_sound',
     outboundWebhookEnabled: 'outbound_webhook_enabled', outboundWebhookUrl: 'outbound_webhook_url',
+    outboundWebhookSecret: 'outbound_webhook_secret', emailNotificationsEnabled: 'email_notifications_enabled',
+    slaHours: 'sla_hours', slaBusinessHoursOnly: 'sla_business_hours_only',
+    slaWorkStartHour: 'sla_work_start_hour', slaWorkEndHour: 'sla_work_end_hour', slaWorkDays: 'sla_work_days',
     autoCloseDays: 'auto_close_days', autoCloseEnabled: 'auto_close_enabled', autoEscalateSla: 'auto_escalate_sla',
     language: 'language', timezone: 'timezone', uiDensity: 'ui_density', defaultView: 'default_view', theme: 'theme',
     maintenanceNoticeEnabled: 'maintenance_notice_enabled', maintenanceNoticeTitle: 'maintenance_notice_title',
@@ -60,6 +66,11 @@ export const FIELD_MAP: Record<CollectionName, Record<string, string>> = {
     enforceHandoffSignatures: 'enforce_handoff_signatures',
     handoffExpiryMinutes: 'handoff_expiry_minutes',
     allowedOrigins: 'allowed_origins',
+    slaHours: 'sla_hours',
+    slaBusinessHoursOnly: 'sla_business_hours_only',
+    slaWorkStartHour: 'sla_work_start_hour',
+    slaWorkEndHour: 'sla_work_end_hour',
+    slaWorkDays: 'sla_work_days',
     maintenanceNoticeEnabled: 'maintenance_notice_enabled',
     maintenanceNoticeTitle: 'maintenance_notice_title',
     maintenanceNoticeMessage: 'maintenance_notice_message',
@@ -70,6 +81,10 @@ export const FIELD_MAP: Record<CollectionName, Record<string, string>> = {
   },
   team_members: {
     id: 'client_id', name: 'name', email: 'email', role: 'role',
+    assignedApps: 'assigned_apps', status: 'status', lastActiveAt: 'last_active_at',
+  },
+  agents: {
+    id: 'id', name: 'name', email: 'email', role: 'role',
     assignedApps: 'assigned_apps', status: 'status', lastActiveAt: 'last_active_at',
   },
   api_keys: {
@@ -84,6 +99,13 @@ export const FIELD_MAP: Record<CollectionName, Record<string, string>> = {
   notifications: {
     id: 'client_id', type: 'type', title: 'title', message: 'message', ticketId: 'ticket_id',
     appId: 'app_id', read: 'read', createdAt: 'created_at', actionUrl: 'action_url', severity: 'severity',
+  },
+  kb_articles: {
+    id: 'client_id', appId: 'app_id', title: 'title', summary: 'summary', steps: 'steps', updatedAt: 'updated_at',
+  },
+  ticket_presence: {
+    id: 'client_id', ticketId: 'ticket_id', actorId: 'actor_id', actorName: 'actor_name',
+    isTyping: 'is_typing', lastPingAt: 'last_ping_at',
   },
 };
 
@@ -118,7 +140,7 @@ export function toPbRecord(collection: CollectionName, obj: Record<string, unkno
       out[field] = val;
     }
   }
-  if (typeof obj.id === 'string' && obj.id && FIELD_MAP[collection].id === 'client_id') {
+  if (typeof obj.id === 'string' && obj.id && (FIELD_MAP[collection].id === 'client_id' || collection === 'apps')) {
     out.id = pbRecordId(collection, obj.id);
   }
   return out;
@@ -166,11 +188,19 @@ const STATUS = ['open', 'in_progress', 'waiting_on_user', 'solved', 'closed'];
 const PRIORITY = ['low', 'medium', 'high', 'urgent'];
 const CATEGORY = ['bug_error', 'account_login', 'data_transaction', 'feature_question', 'other'];
 const IMAGE_FILE = {
-  type: 'file', maxSelect: 5, maxSize: 5 * 1024 * 1024,
-  mimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf', 'text/plain', 'application/json'],
+  type: 'file', maxSelect: 5, maxSize: 10 * 1024 * 1024,
+  mimeTypes: [
+    'image/png', 'image/jpeg', 'image/webp', 'image/gif',
+    'application/pdf', 'text/plain', 'text/csv', 'application/json', 'application/zip',
+    'video/mp4', 'video/webm',
+  ],
 };
 
-const SUPERUSER = '@request.auth.collectionName = "_superusers"';
+const ROOT_SUPERUSER = '@request.auth.collectionName = "_superusers"';
+const ACTIVE_AGENT = '(@request.auth.collectionName = "agents" && @request.auth.status = "active")';
+const ADMIN_AGENT = '(@request.auth.collectionName = "agents" && @request.auth.role = "superadmin" && @request.auth.status = "active")';
+const SUPERUSER = `(${ROOT_SUPERUSER} || ${ACTIVE_AGENT})`;
+const ADMIN_ONLY = `(${ROOT_SUPERUSER} || ${ADMIN_AGENT})`;
 const QUERY_TENANT_USER =
   '@request.query.app_slug:isset = true && @request.query.external_uid:isset = true && @request.query.external_uid != "" && app_slug = @request.query.app_slug && external_uid = @request.query.external_uid';
 const QUERY_TENANT_TICKET =
@@ -185,7 +215,7 @@ export interface SchemaFieldDef {
 
 export interface SchemaCollectionDef {
   name: CollectionName;
-  type: 'base';
+  type: 'base' | 'auth';
   listRule: string | null;
   viewRule: string | null;
   createRule: string | null;
@@ -199,7 +229,7 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
   {
     name: 'apps',
     type: 'base',
-    listRule: '', viewRule: '', createRule: null, updateRule: null, deleteRule: null,
+    listRule: '', viewRule: '', createRule: ADMIN_ONLY, updateRule: ADMIN_ONLY, deleteRule: ADMIN_ONLY,
     fields: [
       { name: 'slug', type: 'text', required: true, max: 50 },
       { name: 'name', type: 'text', required: true, max: 100 },
@@ -210,6 +240,22 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
       { name: 'description', type: 'text', max: 300 },
     ],
     indexes: ['CREATE UNIQUE INDEX idx_apps_slug ON apps (slug)'],
+  },
+  {
+    name: 'agents',
+    type: 'auth',
+    listRule: SUPERUSER,
+    viewRule: `${ADMIN_ONLY} || id = @request.auth.id`,
+    createRule: ADMIN_ONLY,
+    updateRule: `${ADMIN_ONLY} || (id = @request.auth.id && @request.body.role:isset = false && @request.body.status:isset = false)`,
+    deleteRule: ADMIN_ONLY,
+    fields: [
+      { name: 'name', type: 'text', required: true, max: 120 },
+      { name: 'role', type: 'select', required: true, maxSelect: 1, values: ['superadmin', 'supervisor', 'agent'] },
+      { name: 'assigned_apps', type: 'json' },
+      { name: 'status', type: 'select', required: true, maxSelect: 1, values: ['active', 'suspended'] },
+      { name: 'last_active_at', type: 'date' },
+    ],
   },
   {
     name: 'crm_users',
@@ -314,7 +360,7 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
   {
     name: 'system_settings',
     type: 'base',
-    listRule: null, viewRule: null, createRule: null, updateRule: null, deleteRule: null,
+    listRule: ADMIN_ONLY, viewRule: ADMIN_ONLY, createRule: ADMIN_ONLY, updateRule: ADMIN_ONLY, deleteRule: null,
     fields: [
       { name: 'handoff_secret', type: 'text', max: 256 },
       { name: 'handoff_expiry_minutes', type: 'number', min: 1, max: 1440, onlyInt: true },
@@ -327,6 +373,13 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
       { name: 'desktop_notification_sound', type: 'bool' },
       { name: 'outbound_webhook_enabled', type: 'bool' },
       { name: 'outbound_webhook_url', type: 'text', max: 2000 },
+      { name: 'outbound_webhook_secret', type: 'text', max: 256 },
+      { name: 'email_notifications_enabled', type: 'bool' },
+      { name: 'sla_hours', type: 'json' },
+      { name: 'sla_business_hours_only', type: 'bool' },
+      { name: 'sla_work_start_hour', type: 'number', min: 0, max: 23, onlyInt: true },
+      { name: 'sla_work_end_hour', type: 'number', min: 1, max: 24, onlyInt: true },
+      { name: 'sla_work_days', type: 'json' },
       { name: 'auto_close_days', type: 'number', min: 1, max: 365, onlyInt: true },
       { name: 'auto_close_enabled', type: 'bool' },
       { name: 'auto_escalate_sla', type: 'bool' },
@@ -344,12 +397,17 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
   {
     name: 'public_config',
     type: 'base',
-    listRule: '', viewRule: '', createRule: null, updateRule: null, deleteRule: null,
+    listRule: '', viewRule: '', createRule: ADMIN_ONLY, updateRule: ADMIN_ONLY, deleteRule: null,
     fields: [
       { name: 'client_id', type: 'text', required: true, max: 80 },
       { name: 'enforce_handoff_signatures', type: 'bool' },
       { name: 'handoff_expiry_minutes', type: 'number', min: 1, max: 1440, onlyInt: true },
       { name: 'allowed_origins', type: 'json' },
+      { name: 'sla_hours', type: 'json' },
+      { name: 'sla_business_hours_only', type: 'bool' },
+      { name: 'sla_work_start_hour', type: 'number', min: 0, max: 23, onlyInt: true },
+      { name: 'sla_work_end_hour', type: 'number', min: 1, max: 24, onlyInt: true },
+      { name: 'sla_work_days', type: 'json' },
       { name: 'maintenance_notice_enabled', type: 'bool' },
       { name: 'maintenance_notice_title', type: 'text', max: 200 },
       { name: 'maintenance_notice_message', type: 'text', max: 2000 },
@@ -360,7 +418,7 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
   {
     name: 'canned_responses',
     type: 'base',
-    listRule: null, viewRule: null, createRule: null, updateRule: null, deleteRule: null,
+    listRule: SUPERUSER, viewRule: SUPERUSER, createRule: SUPERUSER, updateRule: SUPERUSER, deleteRule: SUPERUSER,
     fields: [
       { name: 'client_id', type: 'text', required: true, max: 80 },
       { name: 'title', type: 'text', required: true, max: 160 },
@@ -372,7 +430,7 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
   {
     name: 'team_members',
     type: 'base',
-    listRule: null, viewRule: null, createRule: null, updateRule: null, deleteRule: null,
+    listRule: SUPERUSER, viewRule: SUPERUSER, createRule: ADMIN_ONLY, updateRule: ADMIN_ONLY, deleteRule: ADMIN_ONLY,
     fields: [
       { name: 'client_id', type: 'text', required: true, max: 80 },
       { name: 'name', type: 'text', required: true, max: 120 },
@@ -387,7 +445,7 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
   {
     name: 'api_keys',
     type: 'base',
-    listRule: null, viewRule: null, createRule: null, updateRule: null, deleteRule: null,
+    listRule: ADMIN_ONLY, viewRule: ADMIN_ONLY, createRule: ADMIN_ONLY, updateRule: ADMIN_ONLY, deleteRule: ADMIN_ONLY,
     fields: [
       { name: 'client_id', type: 'text', required: true, max: 80 },
       { name: 'name', type: 'text', required: true, max: 120 },
@@ -406,7 +464,7 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
   {
     name: 'audit_logs',
     type: 'base',
-    listRule: null, viewRule: null, createRule: null, updateRule: null, deleteRule: null,
+    listRule: SUPERUSER, viewRule: SUPERUSER, createRule: SUPERUSER, updateRule: null, deleteRule: ADMIN_ONLY,
     fields: [
       { name: 'client_id', type: 'text', required: true, max: 80 },
       { name: 'timestamp', type: 'date', required: true },
@@ -423,7 +481,7 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
   {
     name: 'notifications',
     type: 'base',
-    listRule: null, viewRule: null, createRule: null, updateRule: null, deleteRule: null,
+    listRule: SUPERUSER, viewRule: SUPERUSER, createRule: SUPERUSER, updateRule: SUPERUSER, deleteRule: SUPERUSER,
     fields: [
       { name: 'client_id', type: 'text', required: true, max: 80 },
       { name: 'type', type: 'select', required: true, maxSelect: 1, values: ['alert_urgent', 'sla_warning', 'ticket_reply', 'reminder_followup', 'system'] },
@@ -437,6 +495,37 @@ export const COLLECTIONS: SchemaCollectionDef[] = [
       { name: 'severity', type: 'select', required: true, maxSelect: 1, values: ['info', 'warning', 'critical'] },
     ],
     indexes: ['CREATE UNIQUE INDEX idx_notifications_client_id ON notifications (client_id)'],
+  },
+  {
+    name: 'kb_articles',
+    type: 'base',
+    listRule: '', viewRule: '', createRule: ADMIN_ONLY, updateRule: ADMIN_ONLY, deleteRule: ADMIN_ONLY,
+    fields: [
+      { name: 'client_id', type: 'text', required: true, max: 80 },
+      { name: 'app_id', type: 'text', required: true, max: 50 },
+      { name: 'title', type: 'text', required: true, max: 240 },
+      { name: 'summary', type: 'text', required: true, max: 1000 },
+      { name: 'steps', type: 'json', required: true },
+      { name: 'updated_at', type: 'date' },
+    ],
+    indexes: ['CREATE UNIQUE INDEX idx_kb_client_id ON kb_articles (client_id)'],
+  },
+  {
+    name: 'ticket_presence',
+    type: 'base',
+    listRule: SUPERUSER, viewRule: SUPERUSER, createRule: SUPERUSER, updateRule: SUPERUSER, deleteRule: SUPERUSER,
+    fields: [
+      { name: 'client_id', type: 'text', required: true, max: 80 },
+      { name: 'ticket_id', type: 'text', required: true, max: 50 },
+      { name: 'actor_id', type: 'text', required: true, max: 80 },
+      { name: 'actor_name', type: 'text', required: true, max: 120 },
+      { name: 'is_typing', type: 'bool' },
+      { name: 'last_ping_at', type: 'date', required: true },
+    ],
+    indexes: [
+      'CREATE UNIQUE INDEX idx_presence_client_id ON ticket_presence (client_id)',
+      'CREATE INDEX idx_presence_ticket ON ticket_presence (ticket_id, last_ping_at)',
+    ],
   },
 ];
 

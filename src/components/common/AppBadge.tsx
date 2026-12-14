@@ -1,8 +1,9 @@
-import { getApp } from '../../config/vpsAppsConfig';
+import { useCrm } from '../../context/CrmContext';
 
 /** The app's ticket prefix on a tile in its identity colour, optionally followed by the app name. */
 export function AppBadge({ appId, withName = true }: { appId: string; withName?: boolean }) {
-  const app = getApp(appId);
+  const { findApp } = useCrm();
+  const app = findApp(appId);
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-ink">
       <span

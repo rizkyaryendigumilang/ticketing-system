@@ -1,4 +1,4 @@
-import { escapeCsvCell } from './crmLogic.ts';
+import { escapeCsvCell, formatDateTime, toDateKey } from './crmLogic.ts';
 import { enqueueAdminSync, getOutbox, type Item } from './storageService.ts';
 
 /**
@@ -131,15 +131,26 @@ export function clearAuditLogs(): void {
   notify();
 }
 
-export function exportAuditLogs(format: 'json' | 'csv'): { blob: Blob; filename: string } {
+export function exportAuditLogs(
+  format: 'json' | 'csv',
+  timeZone = 'Asia/Jakarta',
+  locale = 'id-ID',
+): { blob: Blob; filename: string } {
   const logs = getAuditLogs();
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = toDateKey(Date.now(), timeZone) || new Date().toISOString().split('T')[0];
 
   if (format === 'csv') {
-    const headers = ['ID', 'Waktu (WIB)', 'Nama Aktor', 'Peran Aktor', 'Jenis Aksi', 'Target', 'Rincian'];
+    const headers = ['ID', `Waktu (${timeZone})`, 'Nama Aktor', 'Peran Aktor', 'Jenis Aksi', 'Target', 'Rincian'];
     const rows = logs.map((l) => [
       escapeCsvCell(l.id),
-      escapeCsvCell(new Date(l.timestamp).toLocaleString('id-ID')),
+      escapeCsvCell(formatDateTime(l.timestamp, timeZone, locale, {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })),
       escapeCsvCell(l.actorName || ''),
       escapeCsvCell(l.actorRole),
       escapeCsvCell(l.action),

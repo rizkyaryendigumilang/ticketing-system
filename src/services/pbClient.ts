@@ -10,7 +10,7 @@ import {
   type CollectionName,
 } from '../config/pbSchema.ts';
 import { nextTicketNumber } from './crmLogic.ts';
-import { loadAttachment } from './attachmentStore.ts';
+import { loadAttachment, deleteAttachment } from './attachmentStore.ts';
 import {
   applyRemoteCannedList,
   applyRemotePublicConfig,
@@ -33,7 +33,15 @@ import { applyRemoteApiKeys, type ApiKeyRecord } from './apiKeyService.ts';
 import { applyRemoteAuditLogs, type AuditLogEntry } from './auditLogService.ts';
 import { applyRemoteNotifications } from './notificationService.ts';
 import { applyRemoteTeamMembers } from './teamService.ts';
-import type { AppSource, CannedResponse, CrmUser, Ticket, TicketMessage } from '../types/crm';
+import { applyRemoteKbArticles } from './kbService.ts';
+import {
+  applyRemotePresence,
+  upsertRemotePresence,
+  removeRemotePresence,
+  registerPresenceTransport,
+} from './presenceService.ts';
+import { mergeIncremental } from './storageService.ts';
+import type { AppSource, CannedResponse, CrmUser, KbArticle, Ticket, TicketMessage, TicketPresenceRecord } from '../types/crm';
 import type { AppNotification } from '../types/notification';
 import type { TeamMember } from '../types/team';
 
@@ -95,11 +103,40 @@ function setConnection(next: Connection) {
   connectionListeners.forEach((fn) => fn());
 }
 
-export const isSuperuser = () => pb.authStore.isValid && pb.authStore.isSuperuser;
+export const isSuperuser = () =>
+  pb.authStore.isValid && (pb.authStore.isSuperuser || pb.authStore.record?.collectionName === 'agents');
+
+export const isRootAdmin = () =>
+  pb.authStore.isValid &&
+  (pb.authStore.isSuperuser ||
+    (pb.authStore.record?.collectionName === 'agents' && pb.authStore.record?.role === 'superadmin'));
+
+let lastDeltaPullIso: string | null = null;
 
 let superuserFileToken: string | null = null;
 let serverHooksActive: boolean | null = null;
+const REQUESTER_TOKEN_KEY = 'vps-crm:requester-token';
+let requesterTokenCache: string | null = (() => {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(REQUESTER_TOKEN_KEY) : null;
+  } catch {
+    return null;
+  }
+})();
 
+export function setRequesterToken(token: string | null) {
+  requesterTokenCache = token;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (token) sessionStorage.setItem(REQUESTER_TOKEN_KEY, token);
+      else sessionStorage.removeItem(REQUESTER_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+export const getRequesterToken = () => requesterTokenCache;
 export const hasServerHooks = () => serverHooksActive === true;
 
 async function detectServerHooks(): Promise<boolean> {
@@ -115,6 +152,20 @@ async function detectServerHooks(): Promise<boolean> {
   return serverHooksActive;
 }
 
+function readRequesterId(): string | null {
+  try {
+    return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
+      ? localStorage.getItem('vps-crm:requester-id')
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function withToken(query: Record<string, string>): Record<string, string> {
+  return requesterTokenCache ? { ...query, rt: requesterTokenCache } : query;
+}
+
 function fileQueryFor(
   collection: CollectionName,
   rec: Record<string, unknown>,
@@ -124,17 +175,17 @@ function fileQueryFor(
     return superuserFileToken ? { token: superuserFileToken } : undefined;
   }
   if (rec.app_id && rec.requester_uid) {
-    return { app_id: String(rec.app_id), requester_uid: String(rec.requester_uid) };
+    return withToken({ app_id: String(rec.app_id), requester_uid: String(rec.requester_uid) });
   }
-  if (tenantQuery) return tenantQuery;
+  if (tenantQuery) return withToken(tenantQuery);
   const state = getData();
   if (collection === 'ticket_messages' && rec.ticket_id) {
     const ticket = state.tickets.find((t) => t.id === String(rec.ticket_id));
-    if (ticket) return { app_id: ticket.appId, requester_uid: ticket.requesterUid };
+    if (ticket) return withToken({ app_id: ticket.appId, requester_uid: ticket.requesterUid });
   }
-  const reqId = typeof localStorage !== 'undefined' ? localStorage.getItem('vps-crm:requester-id') : null;
+  const reqId = readRequesterId();
   const me = reqId ? state.users.find((u) => u.id === reqId) : undefined;
-  return me ? { app_id: me.appId, requester_uid: me.externalUid } : undefined;
+  return me ? withToken({ app_id: me.appId, requester_uid: me.externalUid }) : undefined;
 }
 
 const fromPb = <T>(collection: CollectionName, rec: RecordModel, tenantQuery?: Record<string, string>) =>
@@ -161,24 +212,46 @@ function requesterQueryFor(op: OutboxOp): Record<string, string> | undefined {
   if (op.collection === 'crm_users') {
     const appSlug = String(rec.appId ?? '');
     const externalUid = String(rec.externalUid ?? '');
-    return appSlug && externalUid ? { app_slug: appSlug, external_uid: externalUid } : undefined;
+    return appSlug && externalUid ? withToken({ app_slug: appSlug, external_uid: externalUid }) : undefined;
   }
   if (op.collection === 'tickets') {
     const appId = String(rec.appId ?? '');
     const requesterUid = String(rec.requesterUid ?? '');
-    return appId && requesterUid ? { app_id: appId, requester_uid: requesterUid } : undefined;
+    return appId && requesterUid ? withToken({ app_id: appId, requester_uid: requesterUid }) : undefined;
   }
   if (op.collection === 'ticket_messages') {
     const state = getData();
     const ticket = state.tickets.find((t) => t.id === rec.ticketId);
     if (ticket) {
-      return { app_id: ticket.appId, requester_uid: ticket.requesterUid };
+      return withToken({ app_id: ticket.appId, requester_uid: ticket.requesterUid });
     }
-    const requesterId = typeof localStorage !== 'undefined' ? localStorage.getItem('vps-crm:requester-id') : null;
+    const requesterId = readRequesterId();
     const me = requesterId ? state.users.find((u) => u.id === requesterId) : undefined;
-    return me ? { app_id: me.appId, requester_uid: me.externalUid } : undefined;
+    return me ? withToken({ app_id: me.appId, requester_uid: me.externalUid }) : undefined;
   }
   return undefined;
+}
+
+async function resolveAttachmentPayload(item: OutboxOp['item']): Promise<{ payloadItem: OutboxOp['item']; resolvedIds: string[] }> {
+  const src = item as { attachments?: string[] };
+  if (!Array.isArray(src.attachments) || !src.attachments.some((a) => typeof a === 'string' && a.startsWith('attachment:'))) {
+    return { payloadItem: item, resolvedIds: [] };
+  }
+  const resolvedIds: string[] = [];
+  const nextAttachments = await Promise.all(
+    src.attachments.map(async (att) => {
+      if (typeof att === 'string' && att.startsWith('attachment:')) {
+        const id = att.slice('attachment:'.length);
+        const resolved = await loadAttachment(id);
+        if (resolved) {
+          resolvedIds.push(id);
+          return resolved;
+        }
+      }
+      return att;
+    }),
+  );
+  return { payloadItem: { ...item, attachments: nextAttachments } as OutboxOp['item'], resolvedIds };
 }
 
 async function send(op: OutboxOp) {
@@ -187,20 +260,9 @@ async function send(op: OutboxOp) {
   const query = requesterQueryFor(op);
   const opts = query ? { query } : undefined;
 
-  // Hydrate any attachment tokens from IndexedDB before sending payload to PocketBase
-  const itemWithAttachments = op.item as { attachments?: string[] };
-  if (Array.isArray(itemWithAttachments.attachments)) {
-    for (let i = 0; i < itemWithAttachments.attachments.length; i++) {
-      const att = itemWithAttachments.attachments[i];
-      if (typeof att === 'string' && att.startsWith('attachment:')) {
-        const id = att.slice('attachment:'.length);
-        const resolved = await loadAttachment(id);
-        if (resolved) {
-          itemWithAttachments.attachments[i] = resolved;
-        }
-      }
-    }
-  }
+  // Hydrate any attachment tokens into a cloned payload so op.item keeps lightweight tokens if network fails
+  const { payloadItem, resolvedIds } = await resolveAttachmentPayload(op.item);
+  const cleanupAttachments = () => resolvedIds.forEach((id) => void deleteAttachment(id));
 
   if (op.action === 'delete') {
     try {
@@ -213,31 +275,46 @@ async function send(op: OutboxOp) {
 
   if (op.patch) {
     await col.update(pbId, toPbRecord(op.collection, op.patch), opts);
+    cleanupAttachments();
     return;
   }
   try {
-    await col.create(toPbRecord(op.collection, op.item as never), opts);
+    await col.create(toPbRecord(op.collection, payloadItem as never), opts);
+    cleanupAttachments();
   } catch (e) {
     if (statusOf(e) !== 400) throw e;
     const fields = (e as ClientResponseError).response?.data ?? {};
     if (fields.id || fields.client_id) {
       // Same id already exists: retry as an update for idempotent records.
       if (op.collection === 'crm_users') {
-        const { name, appRole, lastSeenUrl, lastActiveAt } = op.item as unknown as CrmUser;
+        const { name, appRole, lastSeenUrl, lastActiveAt } = payloadItem as unknown as CrmUser;
         await col.update(pbId, toPbRecord('crm_users', { name, appRole, lastSeenUrl, lastActiveAt }), opts);
       } else if (!isCoreCollection(op.collection)) {
-        await col.update(pbId, toPbRecord(op.collection, op.item as never), opts);
+        await col.update(pbId, toPbRecord(op.collection, payloadItem as never), opts);
       }
+      cleanupAttachments();
       return;
     }
     if (op.collection === 'tickets' && fields.ticket_number) {
-      // Someone else took this number meanwhile: take the next free one and retry once.
-      const ticket = op.item as unknown as Ticket;
+      // Someone else took this number meanwhile: pick next free number or unique guest suffix and retry.
+      const ticket = payloadItem as unknown as Ticket;
       const prefix = ticket.ticketNumber.split('-')[0];
-      const taken = await col.getFullList({ fields: 'ticket_number', filter: pb.filter('ticket_number ~ {:p}', { p: `${prefix}-` }) });
-      const fixed = { ...ticket, ticketNumber: nextTicketNumber(prefix, taken.map((r) => r.ticket_number as string)) };
-      upsertLocal('tickets', fixed);
+      const taken = await col
+        .getFullList({
+          fields: 'ticket_number',
+          filter: pb.filter('ticket_number ~ {:p}', { p: `${prefix}-` }),
+          ...(opts ?? {}),
+        })
+        .catch(() => []);
+      let candidate = nextTicketNumber(prefix, taken.map((r) => r.ticket_number as string));
+      if (candidate === ticket.ticketNumber) {
+        const suffix = Math.random().toString(36).slice(2, 5).toUpperCase();
+        candidate = `${prefix}-${Date.now().toString(36).slice(-3).toUpperCase()}${suffix}`;
+      }
+      const fixed = { ...ticket, ticketNumber: candidate };
+      upsertLocal('tickets', { ...(op.item as Ticket), ticketNumber: candidate });
       await col.create(toPbRecord('tickets', fixed as never), opts);
+      cleanupAttachments();
       return;
     }
     throw e;
@@ -293,6 +370,99 @@ async function runFlush() {
   setOutbox([...kept, ...getOutbox().slice(ops.length)]);
 }
 
+async function fetchCollectionPaged(
+  col: CollectionName,
+  sort: string,
+  perPage = 200,
+  maxPages = 25,
+): Promise<RecordModel[]> {
+  const rows: RecordModel[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await pb.collection(col).getList(page, perPage, { sort });
+    const items = Array.isArray(res?.items) ? res.items : [];
+    rows.push(...items);
+    if (!res?.totalPages || page >= res.totalPages || items.length < perPage) break;
+  }
+  return rows;
+}
+
+function toPbDateTime(iso: string): string {
+  return iso.replace('T', ' ');
+}
+
+export async function provisionAgentAccount(input: {
+  name: string;
+  email: string;
+  role: 'superadmin' | 'supervisor' | 'agent';
+  assignedApps: string[];
+  password: string;
+}): Promise<{ id: string } | null> {
+  if (connection !== 'online' || !isRootAdmin()) return null;
+  const created = await pb.collection('agents').create({
+    name: input.name.trim(),
+    email: input.email.trim().toLowerCase(),
+    password: input.password,
+    passwordConfirm: input.password,
+    role: input.role,
+    assigned_apps: input.assignedApps.length ? input.assignedApps : ['all'],
+    status: 'active',
+    last_active_at: new Date().toISOString(),
+  });
+  return { id: created.id };
+}
+
+export async function syncAgentAccountByEmail(
+  email: string,
+  patch: { role?: string; status?: 'active' | 'suspended'; assignedApps?: string[] },
+): Promise<void> {
+  if (connection !== 'online' || !isRootAdmin()) return;
+  try {
+    const rec = await pb.collection('agents').getFirstListItem(pb.filter('email = {:e}', { e: email.toLowerCase() }));
+    await pb.collection('agents').update(rec.id, {
+      ...(patch.role !== undefined ? { role: patch.role } : {}),
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.assignedApps !== undefined ? { assigned_apps: patch.assignedApps } : {}),
+    });
+  } catch {
+    // Directory entry without separate agent login record
+  }
+}
+
+export async function removeAgentAccountByEmail(email: string): Promise<void> {
+  if (connection !== 'online' || !isRootAdmin()) return;
+  try {
+    const rec = await pb.collection('agents').getFirstListItem(pb.filter('email = {:e}', { e: email.toLowerCase() }));
+    await pb.collection('agents').delete(rec.id);
+  } catch {
+    // Ignore when no auth record exists
+  }
+}
+
+registerPresenceTransport({
+  upsert: (entry) => {
+    if (connection !== 'online' || !isSuperuser()) return;
+    const id = `${entry.ticketId}:${entry.actorId}`;
+    const pbId = pbRecordId('ticket_presence', id);
+    const payload = toPbRecord('ticket_presence', {
+      id,
+      ticketId: entry.ticketId,
+      actorId: entry.actorId,
+      actorName: entry.actorName,
+      isTyping: entry.isTyping,
+      lastPingAt: new Date(entry.lastPing).toISOString(),
+    });
+    void pb
+      .collection('ticket_presence')
+      .update(pbId, payload)
+      .catch(() => pb.collection('ticket_presence').create(payload).catch(() => {}));
+  },
+  remove: (ticketId, actorId) => {
+    if (connection !== 'online' || !isSuperuser()) return;
+    const pbId = pbRecordId('ticket_presence', `${ticketId}:${actorId}`);
+    void pb.collection('ticket_presence').delete(pbId).catch(() => {});
+  },
+});
+
 async function safeGetAll(col: AdminMetaCollectionName, options: Record<string, unknown>): Promise<RecordModel[] | null> {
   try {
     return await pb.collection(col).getFullList(options);
@@ -304,18 +474,45 @@ async function safeGetAll(col: AdminMetaCollectionName, options: Record<string, 
 async function pull() {
   if (isSuperuser()) {
     superuserFileToken = await pb.files.getToken().catch(() => null);
-    const [apps, users, tickets, messages, pbSettings, pbPublicConfig, pbCanned, pbTeam, pbKeys, pbLogs, pbNotifs] = await Promise.all([
+    const syncStartedIso = new Date(Date.now() - 5000).toISOString();
+    const isDelta = Boolean(lastDeltaPullIso);
+
+    if (isDelta && lastDeltaPullIso) {
+      const since = toPbDateTime(lastDeltaPullIso);
+      const [apps, users, tickets, messages, pbLogs] = await Promise.all([
+        pb.collection('apps').getFullList({ batch: 200 }),
+        pb.collection('crm_users').getFullList({ batch: 200, filter: pb.filter('updated >= {:s}', { s: since }) }),
+        pb.collection('tickets').getFullList({ batch: 200, filter: pb.filter('updated >= {:s}', { s: since }) }),
+        pb.collection('ticket_messages').getFullList({ batch: 500, filter: pb.filter('updated >= {:s}', { s: since }) }),
+        safeGetAll('audit_logs', { batch: 200, filter: pb.filter('updated >= {:s}', { s: since }) }),
+      ]);
+      mergeIncremental({
+        apps: apps.map((r) => fromPb<AppSource>('apps', r)),
+        users: users.map((r) => fromPb<CrmUser>('crm_users', r)),
+        tickets: tickets.map((r) => fromPb<Ticket>('tickets', r)),
+        messages: messages.map((r) => fromPb<TicketMessage>('ticket_messages', r)),
+      });
+      if (pbLogs && pbLogs.length > 0) {
+        applyRemoteAuditLogs(pbLogs.map((r) => fromPb<AuditLogEntry>('audit_logs', r)));
+      }
+      lastDeltaPullIso = syncStartedIso;
+      return;
+    }
+
+    const [apps, users, tickets, messages, pbSettings, pbPublicConfig, pbCanned, pbTeam, pbKeys, pbLogs, pbNotifs, pbKb, pbPresence] = await Promise.all([
       pb.collection('apps').getFullList({ batch: 200 }),
-      pb.collection('crm_users').getFullList({ batch: 500, sort: '-created_at' }),
-      pb.collection('tickets').getFullList({ batch: 500, sort: '-created_at' }),
-      pb.collection('ticket_messages').getFullList({ batch: 1000, sort: 'created_at' }),
-      safeGetAll('system_settings', { batch: 10 }),
+      fetchCollectionPaged('crm_users', '-created_at', 200, 20),
+      fetchCollectionPaged('tickets', '-created_at', 200, 25),
+      fetchCollectionPaged('ticket_messages', 'created_at', 250, 25),
+      isRootAdmin() ? safeGetAll('system_settings', { batch: 10 }) : Promise.resolve(null),
       safeGetAll('public_config', { batch: 5 }),
       safeGetAll('canned_responses', { batch: 200 }),
       safeGetAll('team_members', { batch: 200 }),
-      safeGetAll('api_keys', { batch: 200, sort: '-created_at' }),
+      isRootAdmin() ? safeGetAll('api_keys', { batch: 200, sort: '-created_at' }) : Promise.resolve(null),
       safeGetAll('audit_logs', { batch: 500, sort: '-timestamp' }),
       safeGetAll('notifications', { batch: 100, sort: '-created_at' }),
+      safeGetAll('kb_articles', { batch: 200 }),
+      safeGetAll('ticket_presence', { batch: 100 }),
       detectServerHooks(),
     ]);
     replaceAll({
@@ -345,28 +542,53 @@ async function pull() {
     if (pbNotifs) {
       applyRemoteNotifications(pbNotifs.map((r) => fromPb<AppNotification>('notifications', r)));
     }
+    if (pbKb && pbKb.length > 0) {
+      applyRemoteKbArticles(pbKb.map((r) => fromPb<KbArticle>('kb_articles', r)));
+    }
+    if (pbPresence) {
+      applyRemotePresence(
+        pbPresence.map((r) => {
+          const item = fromPb<TicketPresenceRecord>('ticket_presence', r);
+          return {
+            ticketId: item.ticketId,
+            actorId: item.actorId,
+            actorName: item.actorName,
+            isTyping: Boolean(item.isTyping),
+            lastPing: Date.parse(item.lastPingAt) || Date.now(),
+          };
+        }),
+      );
+    }
+    lastDeltaPullIso = syncStartedIso;
     return;
   }
 
+  lastDeltaPullIso = null;
   superuserFileToken = null;
   // Non-superuser (requester / visitor): scoped pull to prevent tenant data leakage
   try {
-    const [apps, pbPublicConfig] = await Promise.all([
+    const [apps, pbPublicConfig, pbKb] = await Promise.all([
       pb.collection('apps').getFullList({ batch: 200 }),
       safeGetAll('public_config', { batch: 5 }),
+      safeGetAll('kb_articles', { batch: 200 }),
       detectServerHooks(),
     ]);
+    if (pbKb && pbKb.length > 0) {
+      applyRemoteKbArticles(pbKb.map((r) => fromPb<KbArticle>('kb_articles', r)));
+    }
     if (pbPublicConfig && pbPublicConfig.length > 0) {
       applyRemotePublicConfig(fromPb<Partial<PublicConfig>>('public_config', pbPublicConfig[0]));
     }
-    const requesterId = typeof localStorage !== 'undefined' ? localStorage.getItem('vps-crm:requester-id') : null;
+    const requesterId = readRequesterId();
     let scopedTickets: Ticket[] = [];
     let scopedMessages: TicketMessage[] = [];
 
+    let activeUser: CrmUser | undefined;
     if (requesterId) {
       const me = getData().users.find((u: CrmUser) => u.id === requesterId);
       if (me) {
-        const tenantQuery = { app_id: me.appId, requester_uid: me.externalUid };
+        activeUser = me;
+        const tenantQuery = withToken({ app_id: me.appId, requester_uid: me.externalUid });
         const pbTickets = await pb.collection('tickets').getFullList({
           batch: 200,
           filter: pb.filter('app_id = {:appId} && requester_uid = {:uid}', {
@@ -403,7 +625,7 @@ async function pull() {
 
     replaceAll({
       apps: apps.map((r) => fromPb<AppSource>('apps', r)),
-      users: getData().users,
+      users: activeUser ? [activeUser] : [],
       tickets: scopedTickets,
       messages: scopedMessages,
     });
@@ -425,7 +647,7 @@ export async function pullPublicConfig(): Promise<void> {
 export async function verifyHandoffRemote(
   params: URLSearchParams,
   originUrl?: string,
-): Promise<{ handled: boolean; valid?: boolean; reason?: string }> {
+): Promise<{ handled: boolean; valid?: boolean; reason?: string; requesterToken?: string }> {
   if (connection !== 'online') return { handled: false };
   try {
     const res = await fetch(`${PB_URL.replace(/\/$/, '')}/api/helpdesk/handoff/verify`, {
@@ -441,8 +663,17 @@ export async function verifyHandoffRemote(
       signal: AbortSignal.timeout(4000),
     });
     if (res.status === 404 || res.status === 405) return { handled: false };
-    const data = (await res.json().catch(() => ({}))) as { valid?: boolean; reason?: string };
-    return { handled: true, valid: Boolean(data.valid), reason: data.reason };
+    const data = (await res.json().catch(() => ({}))) as {
+      valid?: boolean;
+      reason?: string;
+      requesterToken?: string;
+    };
+    return {
+      handled: true,
+      valid: Boolean(data.valid),
+      reason: data.reason,
+      requesterToken: data.requesterToken,
+    };
   } catch {
     return { handled: false };
   }
@@ -498,19 +729,33 @@ async function subscribeRealtime() {
   }
 
   if (isSuperuser()) {
-    await Promise.all(
-      REALTIME.map((c) =>
+    await Promise.all([
+      ...REALTIME.map((c) =>
         pb.collection(c).subscribe('*', (e) => {
           if (e.action === 'delete') removeLocal(c, e.record.id);
           else upsertLocal(c, fromPb(c, e.record), true);
         }),
       ),
-    );
+      pb.collection('ticket_presence').subscribe('*', (e) => {
+        const rec = fromPb<TicketPresenceRecord>('ticket_presence', e.record);
+        if (e.action === 'delete') {
+          removeRemotePresence(rec.ticketId, rec.actorId);
+        } else {
+          upsertRemotePresence({
+            ticketId: rec.ticketId,
+            actorId: rec.actorId,
+            actorName: rec.actorName,
+            isTyping: Boolean(rec.isTyping),
+            lastPing: Date.parse(rec.lastPingAt) || Date.now(),
+          });
+        }
+      }).catch(() => {}),
+    ]);
   } else {
-    const requesterId = typeof localStorage !== 'undefined' ? localStorage.getItem('vps-crm:requester-id') : null;
+    const requesterId = readRequesterId();
     const me = requesterId ? getData().users.find((u) => u.id === requesterId) : undefined;
     if (!me) return;
-    const tenantQuery = { app_id: me.appId, requester_uid: me.externalUid };
+    const tenantQuery = withToken({ app_id: me.appId, requester_uid: me.externalUid });
     try {
       await Promise.all([
         pb.collection('tickets').subscribe(
@@ -555,8 +800,8 @@ async function probe() {
   }
 }
 
-/** Send queued changes, reload everything, (re)subscribe. Run on reconnect and after login/logout. */
-async function resync() {
+/** Send queued changes, reload everything, (re)subscribe. Run on reconnect, after login/logout, and on handoff. */
+export async function resync() {
   try {
     await flush();
     await pull();
@@ -607,6 +852,9 @@ function scheduleNextCheck() {
     await check();
     scheduleNextCheck();
   }, delay);
+  if (pollTimer && typeof pollTimer === 'object' && 'unref' in pollTimer) {
+    (pollTimer as { unref: () => void }).unref();
+  }
 }
 
 /** Starts the connection watcher once. Resolves after the first PocketBase check (max ~2.5 s). */
@@ -621,6 +869,7 @@ export function startSync(): Promise<void> {
     });
   }
   pb.authStore.onChange(() => {
+    lastDeltaPullIso = null;
     if (connection === 'online') void resync();
   });
   return ready;

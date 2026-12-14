@@ -5,14 +5,12 @@
  */
 
 import { formatTicketsCsv } from './crmLogic.ts';
-import { flush, isSuperuser } from './pbClient.ts';
-import { getData, subscribeStore, type CrmData } from './storageService.ts';
+import { flush } from './pbClient.ts';
+import { getData } from './storageService.ts';
 import { logAuditEvent } from './auditLogService.ts';
 import type { Ticket, TicketMessage } from '../types/crm.ts';
 
 export interface BackupConfig {
-  autoSyncEnabled: boolean;
-  intervalMinutes: number;
   lastBackupAt: number | null;
   lastBackupCount: number;
 }
@@ -21,9 +19,7 @@ const BACKUP_CONFIG_KEY = 'vps-crm:backup-config-v1';
 const listeners = new Set<() => void>();
 
 const DEFAULT_CONFIG: BackupConfig = {
-  autoSyncEnabled: true,
-  intervalMinutes: 15,
-  lastBackupAt: Date.now(),
+  lastBackupAt: null,
   lastBackupCount: 0,
 };
 
@@ -56,20 +52,6 @@ export function subscribeBackupConfig(fn: () => void): () => void {
   return () => {
     listeners.delete(fn);
   };
-}
-
-// Auto-sync listener on store mutations
-if (typeof window !== 'undefined') {
-  subscribeStore(() => {
-    const cfg = getBackupConfig();
-    if (cfg.autoSyncEnabled) {
-      const store = getData();
-      saveBackupConfig({
-        lastBackupAt: Date.now(),
-        lastBackupCount: store.tickets.length,
-      });
-    }
-  });
 }
 
 export interface ExportBackupResult {

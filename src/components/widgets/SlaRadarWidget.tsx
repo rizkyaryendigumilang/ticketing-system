@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, CheckCircle2, Clock, ShieldAlert } from 'lucide-react';
 import { useCrm } from '../../context/CrmContext';
@@ -7,20 +7,32 @@ import { AppBadge } from '../common/AppBadge';
 import { PriorityBadge } from '../common/PriorityBadge';
 
 export function SlaRadarWidget() {
-  const { data, t, lang } = useCrm();
+  const { data, settings, t, lang } = useCrm();
   const navigate = useNavigate();
   const [filterMode, setFilterMode] = useState<'critical' | 'all'>('critical');
 
-  const now = Date.now();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Active tickets with their computed SLA
   const radarItems = useMemo(() => {
     const active = data.tickets.filter(
       (t) => t.status === 'open' || t.status === 'in_progress' || t.status === 'waiting_on_user',
     );
+    const policy = {
+      hours: settings.slaHours,
+      businessHoursOnly: Boolean(settings.slaBusinessHoursOnly),
+      workStartHour: settings.slaWorkStartHour,
+      workEndHour: settings.slaWorkEndHour,
+      workDays: settings.slaWorkDays,
+      timeZone: settings.timezone || 'Asia/Jakarta',
+    };
 
     const items = active.map((ticket) => {
-      const sla = computeTicketSla(ticket, now);
+      const sla = computeTicketSla(ticket, now, policy);
       const totalDuration = sla.durationMs || 1;
       const elapsed = Math.max(0, totalDuration - Math.max(0, sla.remainingMs));
       const percent = Math.min(100, Math.round((elapsed / totalDuration) * 100));
@@ -40,7 +52,7 @@ export function SlaRadarWidget() {
     });
 
     return items;
-  }, [data.tickets, now]);
+  }, [data.tickets, now, settings]);
 
   const breachedCount = radarItems.filter((i) => i.sla.status === 'breached').length;
   const warningCount = radarItems.filter((i) => i.sla.status === 'warning').length;

@@ -98,7 +98,7 @@ const SHA256_K = [
 ];
 
 /** Synchronous FIPS 180-4 SHA-256 hex digest so raw API keys are never persisted in plaintext. */
-function hashApiKey(rawKey: string): string {
+export function hashApiKey(rawKey: string): string {
   const bytes = new TextEncoder().encode(rawKey);
   const bitLen = bytes.length * 8;
   const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
@@ -219,16 +219,4 @@ export function revokeApiKey(id: string, actorName: string): boolean {
   });
 
   return true;
-}
-
-export function validateApiKey(rawKey: string): { valid: boolean; keyRecord?: ApiKeyRecord } {
-  if (!rawKey || !rawKey.startsWith('vps_live_')) return { valid: false };
-  const keys = getApiKeys();
-  const hashed = hashApiKey(rawKey);
-  const found = keys.find((k) => (k.keyHash === hashed || k.keyHash === rawKey) && !k.isRevoked);
-  if (!found) return { valid: false };
-
-  found.lastUsedAt = new Date().toISOString();
-  saveApiKeys([...keys]);
-  return { valid: true, keyRecord: found };
 }

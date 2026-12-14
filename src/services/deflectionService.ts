@@ -1,5 +1,7 @@
-import type { Ticket } from '../types/crm.ts';
-import { KB_ARTICLES, type KbArticle } from '../config/knowledgeBaseData.ts';
+import type { KbArticle, Ticket } from '../types/crm.ts';
+import { getKbArticles } from './kbService.ts';
+
+export type { KbArticle };
 
 export interface DeflectionSuggestion {
   article: KbArticle;
@@ -31,6 +33,7 @@ export function findSuggestedSolutions(
   subject: string,
   description = '',
   maxResults = 2,
+  articles: KbArticle[] = getKbArticles(),
 ): DeflectionSuggestion[] {
   if (!subject.trim()) return [];
 
@@ -39,7 +42,7 @@ export function findSuggestedSolutions(
 
   const suggestions: DeflectionSuggestion[] = [];
 
-  for (const article of KB_ARTICLES) {
+  for (const article of articles) {
     const articleKeywords = extractKeywords(`${article.title} ${article.summary} ${article.steps.join(' ')}`);
     const matched = queryKeywords.filter((k) =>
       articleKeywords.some((ak) => ak.includes(k) || k.includes(ak)),

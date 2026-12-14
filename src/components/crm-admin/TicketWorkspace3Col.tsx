@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  GitMerge,
   Lock,
   MessageSquare,
   Monitor,
@@ -21,8 +22,8 @@ import {
   STATUS_LABEL,
   STATUS_ORDER,
 } from '../../config/vpsAppsConfig';
-import { timeAgo } from '../../services/crmLogic';
 import { getTeamMembers, subscribeTeam } from '../../services/teamService';
+import { mergeTickets } from '../../services/ticketCrmService';
 import type { TeamMember } from '../../types/team';
 import type {
   CrmUser,
@@ -33,6 +34,7 @@ import type {
   TicketStatus,
 } from '../../types/crm';
 import { AppBadge } from '../common/AppBadge';
+import { AttachmentGrid } from '../common/AttachmentGrid';
 import { PriorityBadge } from '../common/PriorityBadge';
 import { ScreenshotUploader } from '../common/ScreenshotUploader';
 import { StatusBadge } from '../common/StatusBadge';
@@ -85,8 +87,10 @@ export function TicketWorkspace3Col({
   onSendMessage,
   onSolveTicket,
 }: Props) {
-  const { adminActor, cannedResponses, settings, lang } = useCrm();
+  const { data, findApp, adminActor, cannedResponses, formatRelTime } = useCrm();
   const toast = useToast();
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [duplicateTargetId, setDuplicateTargetId] = useState('');
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(() =>
     getTeamMembers().filter((m) => m.status === 'active'),
   );
@@ -96,13 +100,10 @@ export function TicketWorkspace3Col({
       setTeamMembers(getTeamMembers().filter((m) => m.status === 'active'));
     });
   }, []);
-  const tz = settings.timezone || 'Asia/Jakarta';
-  const locale = lang === 'en' ? 'en-US' : 'id-ID';
   const [composerMode, setComposerMode] = useState<'public' | 'internal'>('public');
   const [body, setBody] = useState('');
   const [attachments, setAttachments] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Presence & Collision detection state
@@ -159,16 +160,24 @@ export function TicketWorkspace3Col({
     return () => window.removeEventListener('keydown', handleGlobalKey);
   }, []);
 
-  React.useEffect(() => {
-    if (!lightboxImg) return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxImg(null);
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [lightboxImg]);
+  const app = findApp(ticket.appId) ?? getApp(ticket.appId);
+  const mergeCandidates = useMemo(
+    () =>
+      data.tickets
+        .filter((t) => t.id !== ticket.id && t.status !== 'closed')
+        .slice(0, 40),
+    [data.tickets, ticket.id],
+  );
 
-  const app = getApp(ticket.appId);
+  const handleConfirmMerge = () => {
+    const dup = data.tickets.find((t) => t.id === duplicateTargetId);
+    if (!dup) return;
+    const dupMsgs = data.messages.filter((m) => m.ticketId === dup.id);
+    mergeTickets(ticket, dup, dupMsgs, adminActor);
+    toast.success(`Tiket #${dup.ticketNumber} digabungkan ke #${ticket.ticketNumber}.`);
+    setMergeOpen(false);
+    setDuplicateTargetId('');
+  };
 
   const handleInsertCanned = (text: string) => {
     setBody((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
@@ -500,26 +509,85 @@ export function TicketWorkspace3Col({
               <div className="flex justify-between">
                 <span>Dilaporkan</span>
                 <span className="text-ink tabular-nums">
-                  {timeAgo(ticket.createdAt, Date.now(), tz, locale)}
+                  {formatRelTime(ticket.createdAt)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>Diperbarui</span>
                 <span className="text-ink tabular-nums">
-                  {timeAgo(ticket.updatedAt, Date.now(), tz, locale)}
+                  {formatRelTime(ticket.updatedAt)}
                 </span>
               </div>
               {ticket.solvedAt && (
                 <div className="flex justify-between text-emerald-800">
                   <span>Diselesaikan</span>
                   <span className="font-medium text-emerald-800 tabular-nums">
-                    {timeAgo(ticket.solvedAt, Date.now(), tz, locale)}
+                    {formatRelTime(ticket.solvedAt)}
                   </span>
+                </div>
+              )}
+              {ticket.status !== 'closed' && mergeCandidates.length > 0 && (
+                <div className="pt-2 border-t border-line/60">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDuplicateTargetId(mergeCandidates[0]?.id || '');
+                      setMergeOpen(true);
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[11px] font-medium text-ink-muted hover:text-ink hover:border-line-strong transition-colors"
+                  >
+                    <GitMerge className="h-3.5 w-3.5" />
+                    Gabungkan Tiket Duplikat
+                  </button>
                 </div>
               )}
             </div>
           </div>
         </div>
+
+        {/* Merge Duplicate Ticket Modal */}
+        {mergeOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+            <div className="w-full max-w-md rounded-xl border border-line bg-panel p-5 shadow-xl text-xs space-y-3">
+              <div className="flex items-center gap-2 border-b border-line pb-2.5">
+                <GitMerge className="h-4 w-4 text-ink" />
+                <h3 className="text-sm font-bold text-ink">Gabungkan Tiket Duplikat</h3>
+              </div>
+              <p className="text-ink-muted leading-relaxed">
+                Pilih tiket duplikat yang ingin ditutup dan digabung ke tiket utama{' '}
+                <strong className="font-mono text-ink">#{ticket.ticketNumber}</strong>. Riwayat pesan akan disalin sebagai catatan internal.
+              </p>
+              <select
+                value={duplicateTargetId}
+                onChange={(e) => setDuplicateTargetId(e.target.value)}
+                className="w-full rounded border border-line bg-canvas px-2.5 py-2 text-xs text-ink"
+              >
+                {mergeCandidates.map((cand) => (
+                  <option key={cand.id} value={cand.id}>
+                    #{cand.ticketNumber} — {cand.subject} ({cand.requesterName})
+                  </option>
+                ))}
+              </select>
+              <div className="flex justify-end gap-2 pt-2 border-t border-line">
+                <button
+                  type="button"
+                  onClick={() => setMergeOpen(false)}
+                  className="rounded border border-line px-3 py-1.5 text-ink-muted hover:text-ink"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmMerge}
+                  disabled={!duplicateTargetId}
+                  className="rounded bg-ink px-3.5 py-1.5 font-semibold text-canvas disabled:opacity-50"
+                >
+                  Gabungkan Sekarang
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Solved Summary Card */}
         {ticket.resolutionSummary && (
@@ -610,26 +678,9 @@ export function TicketWorkspace3Col({
           {ticket.attachments.length > 0 && (
             <div className="mt-3 border-t border-line pt-3">
               <p className="mb-2 text-xs font-medium text-ink-muted">
-                Lampiran Screenshot ({ticket.attachments.length})
+                Lampiran ({ticket.attachments.length})
               </p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {ticket.attachments.map((src, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setLightboxImg(src)}
-                    className="overflow-hidden rounded border border-line bg-subtle hover:border-ink transition-colors"
-                  >
-                    <img
-                      src={src}
-                      alt={`Screenshot ${idx + 1}`}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-24 w-full object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
+              <AttachmentGrid urls={ticket.attachments} />
             </div>
           )}
         </div>
@@ -656,7 +707,7 @@ export function TicketWorkspace3Col({
                       key={m.id}
                       className="bg-subtle/40 px-4 py-2 text-center text-[11px] text-ink-muted tabular-nums"
                     >
-                      {m.body} · {timeAgo(m.createdAt)}
+                      {m.body} · {formatRelTime(m.createdAt)}
                     </div>
                   );
                 }
@@ -710,7 +761,7 @@ export function TicketWorkspace3Col({
                         )}
                       </div>
                       <span className="text-[11px] text-ink-faint tabular-nums">
-                        {timeAgo(m.createdAt)}
+                        {formatRelTime(m.createdAt)}
                       </span>
                     </div>
 
@@ -719,23 +770,8 @@ export function TicketWorkspace3Col({
                     </div>
 
                     {m.attachments && m.attachments.length > 0 && (
-                      <div className="mt-2.5 pl-8 flex flex-wrap gap-2">
-                        {m.attachments.map((src, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => setLightboxImg(src)}
-                            className="overflow-hidden rounded border border-line hover:border-ink transition-colors"
-                          >
-                            <img
-                              src={src}
-                              alt={`Lampiran ${i + 1}`}
-                              loading="lazy"
-                              decoding="async"
-                              className="h-16 w-24 object-cover"
-                            />
-                          </button>
-                        ))}
+                      <div className="mt-2.5 pl-8">
+                        <AttachmentGrid urls={m.attachments} size="sm" />
                       </div>
                     )}
                   </div>
@@ -915,21 +951,6 @@ export function TicketWorkspace3Col({
           ticketHistory={requesterHistory}
         />
       </div>
-
-      {/* Lightbox Modal */}
-      {lightboxImg && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
-          onClick={() => setLightboxImg(null)}
-        >
-          <img
-            src={lightboxImg}
-            alt="Lampiran diperbesar"
-            decoding="async"
-            className="max-h-[88vh] max-w-full rounded border border-white/20 object-contain shadow-xl"
-          />
-        </div>
-      )}
     </div>
   );
 }

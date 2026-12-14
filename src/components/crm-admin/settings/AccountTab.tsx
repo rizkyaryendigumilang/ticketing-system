@@ -60,7 +60,7 @@ export function AccountTab() {
 
         <form onSubmit={handleSaveProfile} className="mt-4 space-y-4 text-xs">
           <div>
-            <label className="block font-medium text-ink">Email Superadmin</label>
+            <label className="block font-medium text-ink">Email Akun</label>
             <input
               type="email"
               disabled
@@ -68,7 +68,7 @@ export function AccountTab() {
               className="mt-1 w-full rounded border border-line bg-subtle/80 px-3 py-2 font-mono text-ink-muted cursor-not-allowed"
             />
             <p className="mt-1 text-[11px] text-ink-muted">
-              Akun superuser PocketBase pengelola 7 aplikasi VPS.
+              Peran akses aktif: <strong className="text-ink uppercase">{admin?.role ?? 'superadmin'}</strong> ({admin?.authCollection === 'agents' ? 'Akun Agen PocketBase' : 'PocketBase Superuser'}).
             </p>
           </div>
 

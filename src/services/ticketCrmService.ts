@@ -44,8 +44,9 @@ function postMessage(
 }
 
 function patchTicket(ticket: Ticket, patch: Partial<Ticket>, actor: Actor) {
+  const current = getData().tickets.find((t) => t.id === ticket.id) ?? ticket;
   const full = { ...patch, updatedAt: now() };
-  saveRecord('tickets', { ...ticket, ...full }, full, actor.role === 'admin');
+  saveRecord('tickets', { ...current, ...full }, full, actor.role === 'admin');
 }
 
 export interface NewTicketInput {
@@ -58,7 +59,8 @@ export interface NewTicketInput {
 }
 
 export function createTicket(user: CrmUser, input: NewTicketInput): Ticket {
-  const prefix = getApp(user.appId)?.prefix ?? 'TKT';
+  const dynamicApp = getData().apps.find((a) => a.id === user.appId);
+  const prefix = dynamicApp?.prefix ?? getApp(user.appId)?.prefix ?? 'TKT';
   const ts = now();
   const ticket: Ticket = {
     id: newId(),
@@ -228,4 +230,87 @@ export function submitSatisfactionFeedback(ticket: Ticket, actor: Actor, rating:
     'system',
     `${actor.name} memberi penilaian kepuasan: ${boundedRating}/5 bintang${cleanComment ? ` ("${cleanComment}")` : ''}.`,
   );
+}
+
+/** Applies bulk status, priority, or assignee updates across selected tickets cleanly. */
+export function bulkUpdateTickets(
+  tickets: Ticket[],
+  update: {
+    status?: TicketStatus;
+    priority?: TicketPriority;
+    assignee?: { id?: string; name?: string; role?: string } | null;
+  },
+  actor: Actor,
+): number {
+  let updatedCount = 0;
+  for (const ticket of tickets) {
+    if (update.status !== undefined || update.priority !== undefined) {
+      changeTicket(ticket, { status: update.status, priority: update.priority }, actor);
+    }
+    if (update.assignee !== undefined) {
+      assignTicket(ticket, update.assignee, actor);
+    }
+    updatedCount++;
+  }
+  return updatedCount;
+}
+
+/** Merges a duplicate ticket's context & messages into the primary ticket and closes the duplicate. */
+export function mergeTickets(
+  primaryTicket: Ticket,
+  duplicateTicket: Ticket,
+  duplicateMessages: TicketMessage[],
+  actor: Actor,
+): void {
+  if (primaryTicket.id === duplicateTicket.id) return;
+
+  const historyLines = duplicateMessages
+    .filter((m) => m.senderRole !== 'system')
+    .map((m) => `[${m.senderName}]: ${m.body}`)
+    .slice(0, 15);
+
+  const summaryBody = [
+    `Digabung dari tiket duplikat #${duplicateTicket.ticketNumber} (${duplicateTicket.subject}) oleh ${actor.name}.`,
+    `Deskripsi awal: ${duplicateTicket.description}`,
+    ...(historyLines.length ? ['Riwayat pesan:', ...historyLines] : []),
+  ].join('\n');
+
+  postMessage(primaryTicket.id, actor, summaryBody, {
+    isInternalNote: true,
+    attachments: duplicateTicket.attachments ?? [],
+  });
+  postMessage(
+    primaryTicket.id,
+    'system',
+    `${actor.name} menggabungkan tiket duplikat #${duplicateTicket.ticketNumber} ke tiket ini.`,
+    {},
+    actor.role === 'admin',
+  );
+
+  patchTicket(
+    duplicateTicket,
+    {
+      status: 'closed',
+      resolutionSummary: `Tiket ditutup dan digabungkan ke #${primaryTicket.ticketNumber}.`,
+    },
+    actor,
+  );
+  postMessage(
+    duplicateTicket.id,
+    'system',
+    `${actor.name} menutup & menggabungkan tiket ini ke #${primaryTicket.ticketNumber}.`,
+    {},
+    actor.role === 'admin',
+  );
+
+  if (actor.role === 'admin') {
+    logAuditEvent({
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      action: 'ticket_status_change',
+      target: duplicateTicket.ticketNumber,
+      details: `${actor.name} menggabungkan tiket #${duplicateTicket.ticketNumber} ke #${primaryTicket.ticketNumber}.`,
+    });
+  }
 }

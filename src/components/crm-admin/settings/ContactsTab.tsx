@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { Copy, ExternalLink, KeyRound, Search, Users, Check } from 'lucide-react';
 import { VPS_APPS } from '../../../config/vpsAppsConfig';
 import { useCrm } from '../../../context/CrmContext';
-import { createHandoffSignature, timeAgo } from '../../../services/crmLogic';
+import { createHandoffSignature } from '../../../services/crmLogic';
 import { AppBadge } from '../../common/AppBadge';
 import { useToast } from '../../../context/ToastContext';
 
 export function ContactsTab() {
-  const { data, settings } = useCrm();
+  const { data, settings, formatRelTime } = useCrm();
   const toast = useToast();
   const [selectedApp, setSelectedApp] = useState<string>('all');
   const [search, setSearch] = useState('');
@@ -208,7 +208,7 @@ export function ContactsTab() {
                     </td>
 
                     <td className="px-4 py-3 text-[11px] text-ink-muted tabular-nums">
-                      {timeAgo(c.lastActiveAt)}
+                      {formatRelTime(c.lastActiveAt)}
                     </td>
 
                     <td className="px-4 py-3 text-right">

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpen, Check, ChevronDown, ChevronUp, Sparkles, ThumbsUp } from 'lucide-react';
-import { KB_ARTICLES, type KbArticle } from '../../config/knowledgeBaseData';
+import { getKbArticles, subscribeKb } from '../../services/kbService';
+import type { KbArticle } from '../../types/crm';
 import { useToast } from '../../context/ToastContext';
 
 interface Props {
@@ -13,13 +14,19 @@ export function SelfServiceDeflectionWidget({ appId, onDeflected, className = ''
   const toast = useToast();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [solvedArticles, setSolvedArticles] = useState<string[]>([]);
+  const [allArticles, setAllArticles] = useState<KbArticle[]>(getKbArticles);
+
+  useEffect(() => {
+    setAllArticles(getKbArticles());
+    return subscribeKb(() => setAllArticles(getKbArticles()));
+  }, []);
 
   // Filter articles matching the application, or fallback to first 4
   const articles: KbArticle[] = appId
-    ? KB_ARTICLES.filter((a) => a.appId === appId || a.appId === 'global').concat(
-        KB_ARTICLES.filter((a) => a.appId !== appId).slice(0, 2),
+    ? allArticles.filter((a) => a.appId === appId || a.appId === 'global').concat(
+        allArticles.filter((a) => a.appId !== appId).slice(0, 2),
       ).slice(0, 4)
-    : KB_ARTICLES.slice(0, 4);
+    : allArticles.slice(0, 4);
 
   const handleMarkSolved = (art: KbArticle) => {
     setSolvedArticles((prev) => [...prev, art.id]);

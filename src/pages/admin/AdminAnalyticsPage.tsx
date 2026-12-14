@@ -13,26 +13,33 @@ import { ExecutiveReportModal } from '../../components/analytics/ExecutiveReport
 import type { TrendDataPoint, CategoryMetric, AppMetric } from '../../types/analytics';
 
 export function AdminAnalyticsPage() {
-  const { data } = useCrm();
+  const { data, settings } = useCrm();
   const [isReportOpen, setIsReportOpen] = useState(false);
 
   const metrics = useMemo(() => {
     const tickets = data.tickets;
-    const activeCount = tickets.filter(
-      (t) => t.status === 'open' || t.status === 'in_progress' || t.status === 'waiting_on_user',
-    ).length;
+    const tz = settings.timezone || 'Asia/Jakarta';
+    const slaPolicy = {
+      hours: settings.slaHours,
+      businessHoursOnly: Boolean(settings.slaBusinessHoursOnly),
+      workStartHour: settings.slaWorkStartHour,
+      workEndHour: settings.slaWorkEndHour,
+      workDays: settings.slaWorkDays,
+      timeZone: tz,
+    };
+    const core = computeTrendMetrics(tickets, 14, Date.now(), tz);
 
     // SLA Calculation
     let breachedCount = 0;
     tickets.forEach((t) => {
-      const sla = computeTicketSla(t);
+      const sla = computeTicketSla(t, Date.now(), slaPolicy);
       if (sla.status === 'breached') breachedCount++;
     });
     const slaPercent = tickets.length > 0
       ? Math.max(0, Math.round(((tickets.length - breachedCount) / tickets.length) * 100))
       : 100;
 
-    // Average duration in hours for solved tickets
+    // Average duration in hours for solved tickets (including legacy solved/closed rows without solvedAt)
     const calcAvgResolutionHours = (list: typeof tickets): number => {
       const solved = list.filter((t) => t.status === 'solved' || t.status === 'closed');
       if (solved.length === 0) return 0;
@@ -46,47 +53,27 @@ export function AdminAnalyticsPage() {
     };
     const avgHours = calcAvgResolutionHours(tickets);
 
-    // CSAT metrics
-    const ratedTickets = tickets.filter((t) => t.satisfactionRating != null);
-    const csatAverage = ratedTickets.length > 0
-      ? ratedTickets.reduce((acc, t) => acc + (t.satisfactionRating ?? 0), 0) / ratedTickets.length
-      : 0;
-
-    // Trends calculation for last 14 days
-    const trends: TrendDataPoint[] = [];
-    const now = new Date();
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(d.getDate() - i);
-      const dateStr = d.toISOString().slice(0, 10);
-
-      const dayTickets = tickets.filter((t) => t.createdAt.slice(0, 10) === dateStr);
-      trends.push({
-        date: dateStr,
-        total: dayTickets.length,
-        open: dayTickets.filter((t) => t.status === 'open').length,
-        inProgress: dayTickets.filter((t) => t.status === 'in_progress' || t.status === 'waiting_on_user').length,
-        solved: dayTickets.filter((t) => t.status === 'solved' || t.status === 'closed').length,
-      });
-    }
-
-    // Categories Breakdown
-    const catMap = new Map<string, number>();
-    tickets.forEach((t) => {
-      const count = catMap.get(t.category) || 0;
-      catMap.set(t.category, count + 1);
-    });
-
-    const categories: CategoryMetric[] = Array.from(catMap.entries()).map(([cat, count]) => ({
-      category: CATEGORY_LABEL[cat as TicketCategory] || cat,
-      count,
-      percentage: tickets.length > 0 ? Math.round((count / tickets.length) * 100) : 0,
+    // Daily trends using unified timezone-aware logic from computeTrendMetrics
+    const trends: TrendDataPoint[] = core.dailyTrends.map((d) => ({
+      date: d.dateKey,
+      total: d.created,
+      open: d.open,
+      inProgress: d.inProgress,
+      solved: Math.max(0, d.created - d.open - d.inProgress),
     }));
 
+    const categories: CategoryMetric[] = Object.entries(core.categoryBreakdown)
+      .filter(([, count]) => count > 0)
+      .map(([cat, count]) => ({
+        category: CATEGORY_LABEL[cat as TicketCategory] || cat,
+        count,
+        percentage: tickets.length > 0 ? Math.round((count / tickets.length) * 100) : 0,
+      }));
+
     // Apps Performance
-    const apps: AppMetric[] = VPS_APPS.map((app) => {
+    const apps: AppMetric[] = (data.apps.length ? data.apps : VPS_APPS).map((app) => {
       const appTickets = tickets.filter((t) => t.appId === app.id);
-      const appBreached = appTickets.filter((t) => computeTicketSla(t).status === 'breached').length;
+      const appBreached = appTickets.filter((t) => computeTicketSla(t, Date.now(), slaPolicy).status === 'breached').length;
       return {
         appId: app.id,
         appName: app.name,
@@ -97,17 +84,17 @@ export function AdminAnalyticsPage() {
     });
 
     return {
-      totalTickets: tickets.length,
-      activeTickets: activeCount,
+      totalTickets: core.totalTickets,
+      activeTickets: core.activeCount,
       slaPercent,
       avgHours,
-      csatAverage,
-      csatCount: ratedTickets.length,
+      csatAverage: core.avgCsat,
+      csatCount: core.totalRated,
       trends,
       categories,
       apps,
     };
-  }, [data.tickets]);
+  }, [data.tickets, data.apps, settings]);
 
   return (
     <div className="space-y-6 p-5 sm:p-6">

@@ -1,16 +1,29 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Copy, ExternalLink, HelpCircle, LifeBuoy, Play, Sparkles, Terminal } from 'lucide-react';
+import { Check, Copy, ExternalLink, HelpCircle, LifeBuoy, Play, Plus, Sparkles, Terminal, Trash2 } from 'lucide-react';
 import { DEMO_ACCOUNTS, VPS_APPS, VPS_ORIGIN, getApp } from '../../config/vpsAppsConfig';
 import { useToast } from '../../context/ToastContext';
+import { useCrm } from '../../context/CrmContext';
 import { FloatingHelpdeskWidget } from '../../components/widgets/FloatingHelpdeskWidget';
+import { removeAppLocal, upsertAppLocal } from '../../services/storageService';
 
 export function IntegrationTabContent({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const toast = useToast();
-  const [selectedAppId, setSelectedAppId] = useState<string>(VPS_APPS[1].id); // default snackloop
+  const { data, settings, isSuperadminRole } = useCrm();
+  const appsList = data.apps.length ? data.apps : VPS_APPS;
+  const expiryMinutes = settings.handoffExpiryMinutes || 15;
+  const requireSig = Boolean(settings.enforceHandoffSignatures);
+  const [selectedAppId, setSelectedAppId] = useState<string>(appsList[1]?.id || appsList[0]?.id || 'snackloop');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showWidgetPreview, setShowWidgetPreview] = useState<boolean>(false);
+  const [appFormOpen, setAppFormOpen] = useState(false);
+  const [newAppId, setNewAppId] = useState('');
+  const [newAppName, setNewAppName] = useState('');
+  const [newAppPrefix, setNewAppPrefix] = useState('');
+  const [newAppUrl, setNewAppUrl] = useState(VPS_ORIGIN);
+  const [newAppColor, setNewAppColor] = useState('#0F766E');
+  const [newAppDesc, setNewAppDesc] = useState('');
 
   // Custom JIT user tester
   const [customApp, setCustomApp] = useState<string>('snackloop');
@@ -19,7 +32,32 @@ export function IntegrationTabContent({ embedded = false }: { embedded?: boolean
   const [customRole, setCustomRole] = useState<string>('Kasir Outlet');
   const [customUrl, setCustomUrl] = useState<string>(`${VPS_ORIGIN}/snackloop/pos`);
 
-  const selectedApp = getApp(selectedAppId) ?? VPS_APPS[0];
+  const selectedApp = appsList.find((a) => a.id === selectedAppId) ?? getApp(selectedAppId) ?? appsList[0] ?? VPS_APPS[0];
+
+  const handleCreateApp = (e: React.FormEvent) => {
+    e.preventDefault();
+    const slug = newAppId.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const prefix = newAppPrefix.trim().toUpperCase().slice(0, 8);
+    if (!slug || !newAppName.trim() || !prefix) {
+      toast.error('Slug, Nama Aplikasi, dan Prefix tiket wajib diisi.');
+      return;
+    }
+    upsertAppLocal({
+      id: slug,
+      name: newAppName.trim(),
+      prefix,
+      appUrl: newAppUrl.trim() || `${VPS_ORIGIN}/${slug}/`,
+      color: newAppColor || '#0F766E',
+      description: newAppDesc.trim() || 'Aplikasi Ekosistem VPS',
+    });
+    toast.success(`Aplikasi "${newAppName.trim()}" (${prefix}) disimpan & disinkronkan.`);
+    setSelectedAppId(slug);
+    setAppFormOpen(false);
+    setNewAppId('');
+    setNewAppName('');
+    setNewAppPrefix('');
+    setNewAppDesc('');
+  };
   const origin =
     typeof window !== 'undefined'
       ? window.location.origin
@@ -91,7 +129,7 @@ function submitIssueDirectly(currentUser, { subject, description, category = 'bu
   window.open('${handoffBaseUrl}?' + params.toString(), '_blank', 'noopener');
 }`;
 
-  const hmacSnippet = `// Backend (Node.js / Express) pembuatan link bertanda tangan HMAC-SHA256 (Kedaluwarsa 15 menit):
+  const hmacSnippet = `// Backend (Node.js / Express) pembuatan link bertanda tangan HMAC-SHA256 (Kedaluwarsa ${expiryMinutes} menit):
 import crypto from 'node:crypto';
 
 function generateSecureHandoffUrl(appId, uid, name, role, fromUrl, secret = process.env.HANDOFF_SECRET) {
@@ -110,6 +148,17 @@ function generateSecureHandoffUrl(appId, uid, name, role, fromUrl, secret = proc
   });
   return \`${handoffBaseUrl}?\${params.toString()}\`;
 }`;
+
+  const widgetSnippet = `<!-- VPS Helpdesk Floating Widget Embed (In-Page Drawer + Fallback Tab) -->
+<script 
+  src="${origin}${basePath}/widget.js" 
+  data-app="${selectedApp.id}"
+  data-uid="user_123"
+  data-name="Nama Pengguna"
+  data-role="Staff"
+  data-mode="drawer"${requireSig ? `\n  data-ts="<UNIX_TIMESTAMP>"\n  data-sig="<HMAC_SHA256_SIG>"` : ''}
+  async>
+</script>`;
 
   const copyText = (key: string, value: string, label: string) => {
     navigator.clipboard.writeText(value);
@@ -158,6 +207,111 @@ function generateSecureHandoffUrl(appId, uid, name, role, fromUrl, secret = proc
             otomatis mengecek <code className="rounded bg-subtle px-1 py-0.5 font-mono text-[11px] font-semibold text-ink">compositeId = &quot;{'{app_slug}:{uid}'}&quot;</code>, membuatkan akun baru jika belum ada (Just-In-Time Provisioning), dan mengarahkan user ke Portal Bantuan aplikasinya.
           </p>
         </div>
+      )}
+
+      {/* Dynamic Ecosystem Apps Registry */}
+      {isSuperadminRole && (
+        <section className="rounded-lg border border-line bg-panel p-5 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+            <div>
+              <h2 className="text-sm font-semibold text-ink">Daftar Aplikasi Ekosistem ({appsList.length})</h2>
+              <p className="text-xs text-ink-muted">
+                Kelola aplikasi VPS beserta prefix nomor tiket yang tersinkron ke PocketBase koleksi <code className="font-mono">apps</code>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAppFormOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded bg-ink px-3 py-1.5 text-xs font-semibold text-canvas hover:opacity-90"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{appFormOpen ? 'Tutup Form' : 'Tambah Aplikasi'}</span>
+            </button>
+          </div>
+
+          {appFormOpen && (
+            <form onSubmit={handleCreateApp} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-lg border border-line bg-canvas p-3 text-xs">
+              <input
+                type="text"
+                required
+                placeholder="Slug ID (mis: billing-pos)"
+                value={newAppId}
+                onChange={(e) => setNewAppId(e.target.value)}
+                className="rounded border border-line bg-panel px-2.5 py-1.5 font-mono text-ink"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Nama Aplikasi"
+                value={newAppName}
+                onChange={(e) => setNewAppName(e.target.value)}
+                className="rounded border border-line bg-panel px-2.5 py-1.5 text-ink"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Prefix (mis: BLG)"
+                value={newAppPrefix}
+                onChange={(e) => setNewAppPrefix(e.target.value)}
+                className="rounded border border-line bg-panel px-2.5 py-1.5 font-mono uppercase text-ink"
+              />
+              <input
+                type="url"
+                required
+                placeholder="URL Aplikasi"
+                value={newAppUrl}
+                onChange={(e) => setNewAppUrl(e.target.value)}
+                className="rounded border border-line bg-panel px-2.5 py-1.5 font-mono text-ink sm:col-span-2"
+              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={newAppColor}
+                  onChange={(e) => setNewAppColor(e.target.value)}
+                  className="h-8 w-10 cursor-pointer rounded border border-line bg-panel"
+                  title="Warna Identitas"
+                />
+                <input
+                  type="text"
+                  placeholder="Deskripsi singkat"
+                  value={newAppDesc}
+                  onChange={(e) => setNewAppDesc(e.target.value)}
+                  className="flex-1 rounded border border-line bg-panel px-2.5 py-1.5 text-ink"
+                />
+                <button type="submit" className="rounded bg-ink px-3 py-1.5 font-semibold text-canvas">
+                  Simpan
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {appsList.map((app) => (
+              <div
+                key={app.id}
+                className="inline-flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs"
+              >
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: app.color }} />
+                <span className="font-mono font-bold text-ink">{app.prefix}</span>
+                <span className="text-ink-muted">{app.name}</span>
+                {!VPS_APPS.some((seed) => seed.id === app.id) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`Hapus aplikasi kustom "${app.name}"?`)) {
+                        removeAppLocal(app.id);
+                      }
+                    }}
+                    className="text-ink-muted hover:text-rose-600"
+                    title="Hapus Aplikasi Kustom"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* 1-Click Simulator Grid for All 7 Apps */}
@@ -234,7 +388,7 @@ function generateSecureHandoffUrl(appId, uid, name, role, fromUrl, secret = proc
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {VPS_APPS.map((app) => (
+            {appsList.map((app) => (
               <button
                 key={app.id}
                 type="button"
@@ -544,11 +698,7 @@ function generateSecureHandoffUrl(appId, uid, name, role, fromUrl, secret = proc
           <button
             type="button"
             onClick={() =>
-              copyText(
-                'snippet-widget',
-                `<!-- VPS Helpdesk Floating Widget Embed -->\n<script \n  src="${origin}${basePath}/widget.js" \n  data-app="${selectedApp.id}"\n  data-uid="user_123"\n  data-name="Nama Pengguna"\n  data-role="Staff"\n  async>\n</script>`,
-                'Snippet Widget Melayang',
-              )
+              copyText('snippet-widget', widgetSnippet, 'Snippet Widget Melayang')
             }
             className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded border border-line bg-panel px-2 py-1 text-[11px] font-sans font-medium text-ink hover:bg-subtle transition-colors"
           >
@@ -565,15 +715,7 @@ function generateSecureHandoffUrl(appId, uid, name, role, fromUrl, secret = proc
             )}
           </button>
           <pre className="text-ink-muted leading-relaxed">
-{`<!-- VPS Helpdesk Floating Widget Embed -->
-<script 
-  src="${origin}${basePath}/widget.js" 
-  data-app="${selectedApp.id}"
-  data-uid="user_123"
-  data-name="Nama Pengguna"
-  data-role="Staff"
-  async>
-</script>`}
+{widgetSnippet}
           </pre>
         </div>
 

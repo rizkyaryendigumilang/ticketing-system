@@ -6,20 +6,34 @@ const ALLOWED_MIME = [
   'image/png',
   'image/jpeg',
   'image/webp',
+  'image/gif',
   'application/pdf',
   'text/plain',
+  'text/csv',
   'application/json',
+  'application/zip',
+  'video/mp4',
+  'video/webm',
 ];
 
 const isValidFile = (file: File) => {
-  if (file.size > 5 * 1024 * 1024) return false; // 5MB limit
+  if (file.size > 10 * 1024 * 1024) return false; // 10MB limit
   // Strictly block SVG and HTML vectors to eliminate stored XSS exploits
   if (file.type === 'image/svg+xml' || file.type.includes('xml') || file.type.includes('html')) return false;
   const name = file.name.toLowerCase();
   if (name.endsWith('.svg') || name.endsWith('.html') || name.endsWith('.htm')) return false;
-  if (file.type.startsWith('image/')) return true;
+  if (file.type.startsWith('image/') || file.type.startsWith('video/')) return true;
   if (ALLOWED_MIME.includes(file.type)) return true;
-  return name.endsWith('.log') || name.endsWith('.txt') || name.endsWith('.json') || name.endsWith('.pdf');
+  return (
+    name.endsWith('.log') ||
+    name.endsWith('.txt') ||
+    name.endsWith('.csv') ||
+    name.endsWith('.zip') ||
+    name.endsWith('.json') ||
+    name.endsWith('.pdf') ||
+    name.endsWith('.mp4') ||
+    name.endsWith('.webm')
+  );
 };
 
 const readFileAsDataUrl = (file: File): Promise<string> => {
@@ -104,7 +118,7 @@ export function ScreenshotUploader({ attachments, onChange, max = 5 }: Props) {
         >
           <ImagePlus className="h-4 w-4 shrink-0 text-ink-muted" />
           <span>
-            Pilih berkas log, PDF, screenshot layar, atau tekan <kbd className="font-mono text-[10px] rounded border border-line bg-panel px-1 py-0.5 shadow-2xs">Ctrl+V</kbd>.
+            Pilih video, gambar, log, PDF, CSV/ZIP (maks 10MB), atau tekan <kbd className="font-mono text-[10px] rounded border border-line bg-panel px-1 py-0.5 shadow-2xs">Ctrl+V</kbd>.
           </span>
           <span className="ml-auto text-xs font-semibold tabular-nums">
             {attachments.length}/{max}
@@ -114,7 +128,7 @@ export function ScreenshotUploader({ attachments, onChange, max = 5 }: Props) {
       <input
         ref={inputRef}
         type="file"
-        accept="image/*,application/pdf,text/plain,.log,.json"
+        accept="image/*,video/mp4,video/webm,application/pdf,text/plain,text/csv,.log,.json,.csv,.zip"
         multiple
         hidden
         onChange={(e) => {

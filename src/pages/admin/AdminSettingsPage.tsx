@@ -56,7 +56,14 @@ interface NavItemDef {
   defaultLabel: string;
   icon: React.ComponentType<{ className?: string }>;
   description: string;
+  minRole?: 'superadmin' | 'supervisor' | 'agent';
 }
+
+const ROLE_LEVEL: Record<'superadmin' | 'supervisor' | 'agent', number> = {
+  agent: 1,
+  supervisor: 2,
+  superadmin: 3,
+};
 
 interface NavGroupDef {
   titleKey: TranslationKey;
@@ -65,8 +72,10 @@ interface NavGroupDef {
 }
 
 export function AdminSettingsPage() {
-  const { settings, t } = useCrm();
+  const { settings, admin, t } = useCrm();
   const [searchParams, setSearchParams] = useSearchParams();
+  const currentRole = admin?.role ?? 'superadmin';
+  const currentRoleLevel = ROLE_LEVEL[currentRole] ?? 1;
 
   const tabParam = searchParams.get('tab') as TabKey | null;
   const [activeTab, setActiveTab] = useState<TabKey>(tabParam || 'account');
@@ -118,7 +127,8 @@ export function AdminSettingsPage() {
             labelKey: 'settings.tabTeam',
             defaultLabel: 'Tim & Otoritas',
             icon: UserCheck,
-            description: 'Operator helpdesk, hak akses RBAC, dan undangan',
+            description: 'Operator helpdesk, hak akses RBAC, dan akun agen',
+            minRole: 'superadmin',
           },
           {
             key: 'contacts',
@@ -139,6 +149,7 @@ export function AdminSettingsPage() {
             defaultLabel: 'Keamanan & Handoff',
             icon: ShieldCheck,
             description: 'Kunci rahasia HMAC dan domain yang diizinkan',
+            minRole: 'superadmin',
           },
           {
             key: 'audit',
@@ -146,13 +157,15 @@ export function AdminSettingsPage() {
             defaultLabel: 'Log Audit & Kepatuhan',
             icon: History,
             description: 'Riwayat mutasi status tiket, peran tim, dan ekspor data',
+            minRole: 'supervisor',
           },
           {
             key: 'integrations',
             labelKey: 'settings.tabIntegrations',
             defaultLabel: 'Integrasi Tombol',
             icon: TerminalSquare,
-            description: 'Generator tombol bantuan untuk 7 aplikasi VPS',
+            description: 'Generator tombol bantuan untuk aplikasi VPS',
+            minRole: 'superadmin',
           },
           {
             key: 'storage',
@@ -160,6 +173,7 @@ export function AdminSettingsPage() {
             defaultLabel: 'Data & Penyimpanan',
             icon: Database,
             description: 'Sinkronisasi PocketBase, kuota lokal, dan backup',
+            minRole: 'superadmin',
           },
         ],
       },
@@ -172,7 +186,8 @@ export function AdminSettingsPage() {
             labelKey: 'settings.tabAutomation',
             defaultLabel: 'Otomasi Tiket',
             icon: Clock,
-            description: 'Penutupan tiket otomatis dan aturan siklus',
+            description: 'Penutupan tiket otomatis dan aturan siklus SLA',
+            minRole: 'supervisor',
           },
           {
             key: 'canned',
@@ -201,9 +216,11 @@ export function AdminSettingsPage() {
     [],
   );
 
-  const validTabs = useMemo(
-    () => navGroups.flatMap((g) => g.items.map((i) => i.key)),
-    [navGroups],
+  const allItems = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
+  const validTabs = useMemo(() => allItems.map((i) => i.key), [allItems]);
+  const activeItem = useMemo(() => allItems.find((i) => i.key === activeTab), [allItems, activeTab]);
+  const isTabForbidden = Boolean(
+    activeItem?.minRole && currentRoleLevel < (ROLE_LEVEL[activeItem.minRole] ?? 1),
   );
 
   useEffect(() => {
@@ -217,22 +234,24 @@ export function AdminSettingsPage() {
     setSearchParams(tab === 'account' ? {} : { tab });
   };
 
-  // Filtered Nav Items based on user search (matches localized label, default label, and description)
+  // Filtered Nav Items based on user search and RBAC role level
   const filteredNavGroups = useMemo(() => {
     const q = searchFilter.trim().toLowerCase();
-    if (!q) return navGroups;
     return navGroups
       .map((group) => ({
         ...group,
-        items: group.items.filter(
-          (item) =>
+        items: group.items.filter((item) => {
+          if (item.minRole && currentRoleLevel < ROLE_LEVEL[item.minRole]) return false;
+          if (!q) return true;
+          return (
             (t(item.labelKey) || '').toLowerCase().includes(q) ||
             item.defaultLabel.toLowerCase().includes(q) ||
-            item.description.toLowerCase().includes(q),
-        ),
+            item.description.toLowerCase().includes(q)
+          );
+        }),
       }))
       .filter((group) => group.items.length > 0);
-  }, [navGroups, searchFilter, t]);
+  }, [navGroups, searchFilter, currentRoleLevel, t]);
 
   return (
     <div className="space-y-6 p-5 sm:p-6">
@@ -345,22 +364,35 @@ export function AdminSettingsPage() {
           </nav>
         </aside>
 
-        {/* Right Column: Dynamic Settings Tab Content */}
+        {/* Right Column: Dynamic Settings Tab Content (RBAC enforced) */}
         <div className="flex-1 min-w-0 w-full">
-          {activeTab === 'account' && <AccountTab />}
-          {activeTab === 'preferences' && <PreferencesTab />}
-          {activeTab === 'appearance' && <AppearanceTab />}
-          {activeTab === 'notifications' && <NotificationsTab />}
-          {activeTab === 'team' && <TeamTab />}
-          {activeTab === 'contacts' && <ContactsTab />}
-          {activeTab === 'security' && <SecurityTab />}
-          {activeTab === 'audit' && <AuditLogTab />}
-          {activeTab === 'integrations' && <IntegrationsTab />}
-          {activeTab === 'storage' && <StorageTab />}
-          {activeTab === 'automation' && <AutomationsTab />}
-          {activeTab === 'canned' && <CannedResponsesTab />}
-          {activeTab === 'support' && <SupportTab />}
-          {activeTab === 'about' && <AboutSystemTab />}
+          {isTabForbidden ? (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-6 text-xs text-ink space-y-2">
+              <p className="font-bold text-sm">Akses Ditolak (RBAC)</p>
+              <p className="text-ink-muted">
+                Tab pengaturan ini memerlukan peran{' '}
+                <strong className="text-ink">{activeItem?.minRole}</strong>, sedangkan Anda masuk sebagai{' '}
+                <strong className="text-ink">{currentRole}</strong>.
+              </p>
+            </div>
+          ) : (
+            <>
+              {activeTab === 'account' && <AccountTab />}
+              {activeTab === 'preferences' && <PreferencesTab />}
+              {activeTab === 'appearance' && <AppearanceTab />}
+              {activeTab === 'notifications' && <NotificationsTab />}
+              {activeTab === 'team' && <TeamTab />}
+              {activeTab === 'contacts' && <ContactsTab />}
+              {activeTab === 'security' && <SecurityTab />}
+              {activeTab === 'audit' && <AuditLogTab />}
+              {activeTab === 'integrations' && <IntegrationsTab />}
+              {activeTab === 'storage' && <StorageTab />}
+              {activeTab === 'automation' && <AutomationsTab />}
+              {activeTab === 'canned' && <CannedResponsesTab />}
+              {activeTab === 'support' && <SupportTab />}
+              {activeTab === 'about' && <AboutSystemTab />}
+            </>
+          )}
         </div>
       </div>
     </div>

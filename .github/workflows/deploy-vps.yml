@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/**'
       - 'public/**'
+      - 'pb_hooks/**'
       - 'scripts/**'
       - 'index.html'
       - 'package.json'
@@ -50,6 +51,11 @@ jobs:
       - name: Run automated test suite
         run: npm test
 
+      - name: Syntax-check PocketBase hooks and embed widget
+        run: |
+          node --check pb_hooks/main.pb.js
+          node --check public/widget.js
+
       - name: Build production web bundle for /helpdesk/
         env:
           CI: true
@@ -78,6 +84,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload PocketBase server hooks artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: helpdesk-pb-hooks
+          path: pb_hooks/
+          if-no-files-found: error
+          retention-days: 14
+
   deploy-production:
     name: Deploy web to production VPS
     if: |
@@ -92,6 +106,12 @@ jobs:
           name: helpdesk-web-dist
           path: ./artifact
 
+      - name: Download PocketBase hooks artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: helpdesk-pb-hooks
+          path: ./pb-hooks-artifact
+
       - name: Validate secrets and deploy to VPS
         id: deploy
         env:
@@ -101,6 +121,7 @@ jobs:
           VPS_PORT: ${{ vars.VPS_SSH_PORT || secrets.VPS_SSH_PORT || vars.VPS_PORT || secrets.VPS_PORT || '2222' }}
           VPS_SSH_KNOWN_HOSTS: ${{ vars.VPS_SSH_KNOWN_HOSTS || secrets.VPS_SSH_KNOWN_HOSTS }}
           VPS_ROOT: ${{ vars.VPS_WEB_ROOT || secrets.VPS_WEB_ROOT || '/srv/www/helpdesk' }}
+          PB_HOOKS_DIR: ${{ vars.PB_HOOKS_DIR || secrets.PB_HOOKS_DIR || '' }}
         run: |
           set -euo pipefail
 
@@ -130,6 +151,11 @@ jobs:
 
           echo "Uploading release bundle $ARCHIVE_NAME to $VPS_USER@$VPS_HOST ..."
           scp -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -i "$HOME/.ssh/deploy_key" -P "$VPS_PORT" ./artifact/web-dist.tar.gz "$VPS_USER@$VPS_HOST:$ARCHIVE_NAME"
+          if [ -n "$PB_HOOKS_DIR" ] && [ -f ./pb-hooks-artifact/main.pb.js ]; then
+            echo "Syncing pb_hooks/main.pb.js to $PB_HOOKS_DIR ..."
+            scp -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -i "$HOME/.ssh/deploy_key" -P "$VPS_PORT" ./pb-hooks-artifact/main.pb.js "$VPS_USER@$VPS_HOST:$PB_HOOKS_DIR/main.pb.js.next"
+            ssh -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=yes -i "$HOME/.ssh/deploy_key" -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "mv '$PB_HOOKS_DIR/main.pb.js.next' '$PB_HOOKS_DIR/main.pb.js'"
+          fi
 
           echo "Applying release on VPS with atomic staging and verified rollback..."
           ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes -i "$HOME/.ssh/deploy_key" -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "bash -s -- '$VPS_ROOT' 'helpdesk' '$RELEASE_ID' '$ARCHIVE_NAME'" <<'REMOTE'

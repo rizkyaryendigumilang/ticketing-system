@@ -10,8 +10,8 @@ import {
   updateAdminProfileName as runUpdateAdminProfileName,
   type AdminSession,
 } from '../services/authHandoffService';
-import { getConnection, hasServerHooks, onSyncError, startSync, subscribeConnection, type Connection } from '../services/pbClient';
-import { safeHttpUrl } from '../services/crmLogic';
+import { getConnection, hasServerHooks, isRootAdmin, onSyncError, startSync, subscribeConnection, type Connection } from '../services/pbClient';
+import { computeTicketSla, isSafePublicWebhookUrl, timeAgo, type SlaInfo, type SlaPolicy } from '../services/crmLogic';
 
 function playNotificationChime() {
   if (typeof window === 'undefined') return;
@@ -56,7 +56,7 @@ import { escapeHtml } from '../services/sanitizer';
 const ADMIN_SENDER_ID = 'system:admin';
 import { runSlaAutomation } from '../services/slaEscalationService';
 import type { Actor } from '../services/ticketCrmService';
-import type { CannedResponse, CrmUser, HandoffParams, TicketCategory, TicketPriority, TicketStatus } from '../types/crm';
+import type { AppSource, CannedResponse, CrmUser, HandoffParams, Ticket, TicketCategory, TicketPriority, TicketStatus } from '../types/crm';
 import {
   translate,
   type TranslationKey,
@@ -83,12 +83,16 @@ interface CrmContextValue {
   statusLabel: (status: TicketStatus) => string;
   priorityLabel: (priority: TicketPriority) => string;
   categoryLabel: (category: TicketCategory) => string;
+  formatRelTime: (iso: string) => string;
+  ticketSla: (ticket: Ticket) => SlaInfo;
+  findApp: (appId?: string) => AppSource | undefined;
+  isSuperadminRole: boolean;
   cannedResponses: CannedResponse[];
   updateCannedResponses: (next: CannedResponse[]) => void;
   loginAdmin: (email: string, password: string) => Promise<void>;
   logoutAdmin: () => void;
   updateAdminName: (name: string) => void;
-  handoff: (params: HandoffParams) => Promise<CrmUser>;
+  handoff: (params: HandoffParams, requesterToken?: string) => Promise<CrmUser>;
   logoutRequester: () => void;
   resetDemo: () => void;
   notify: (message: string) => void;
@@ -109,6 +113,11 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
   const cannedResponses = useSyncExternalStore(subscribeStore, getCannedList);
   const [admin, setAdmin] = useState(getAdminSession);
   const [requesterId, setRequesterId] = useState(getRequesterId);
+  const [minuteTick, setMinuteTick] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setMinuteTick(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
   const toast = useToast();
 
   // Apply UI density preference globally on <html>
@@ -181,7 +190,7 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
             }
           }
 
-          const webhookUrl = settings.outboundWebhookEnabled ? safeHttpUrl(settings.outboundWebhookUrl) : undefined;
+          const webhookUrl = settings.outboundWebhookEnabled ? isSafePublicWebhookUrl(settings.outboundWebhookUrl) : undefined;
           if (webhookUrl) {
             void fetch(webhookUrl, {
               method: 'POST',
@@ -224,9 +233,18 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
       const autoClose = Boolean(curSettings.autoCloseEnabled);
       if (autoEscalate || autoClose) {
         const thresholdMs = (curSettings.autoCloseDays || 7) * 24 * 60 * 60 * 1000;
+        const policy: SlaPolicy = {
+          hours: curSettings.slaHours,
+          businessHoursOnly: Boolean(curSettings.slaBusinessHoursOnly),
+          workStartHour: curSettings.slaWorkStartHour,
+          workEndHour: curSettings.slaWorkEndHour,
+          workDays: curSettings.slaWorkDays,
+          timeZone: curSettings.timezone || 'Asia/Jakarta',
+        };
         const result = runSlaAutomation(ticketsRef.current, Date.now(), thresholdMs, {
           autoEscalate,
           autoClose,
+          policy,
         });
         if (result.escalatedTicketIds.length > 0) {
           notify(`🚨 ${result.escalatedTicketIds.length} tiket otomatis dieskalasi ke Darurat karena melewati batas SLA.`);
@@ -266,13 +284,35 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
   const statusLabel = useCallback((status: TicketStatus) => getLocalizedStatus(lang, status), [lang]);
   const priorityLabel = useCallback((priority: TicketPriority) => getLocalizedPriority(lang, priority), [lang]);
   const categoryLabel = useCallback((category: TicketCategory) => getLocalizedCategory(lang, category), [lang]);
+  const formatRelTime = useCallback(
+    (iso: string) => timeAgo(iso, minuteTick, settings.timezone || 'Asia/Jakarta', lang === 'en' ? 'en-US' : 'id-ID'),
+    [minuteTick, settings.timezone, lang],
+  );
+  const ticketSla = useCallback(
+    (ticket: Ticket) =>
+      computeTicketSla(ticket, minuteTick, {
+        hours: settings.slaHours,
+        businessHoursOnly: Boolean(settings.slaBusinessHoursOnly),
+        workStartHour: settings.slaWorkStartHour,
+        workEndHour: settings.slaWorkEndHour,
+        workDays: settings.slaWorkDays,
+        timeZone: settings.timezone || 'Asia/Jakarta',
+      }),
+    [minuteTick, settings],
+  );
+  const findApp = useCallback(
+    (appId?: string) => (appId ? data.apps.find((a) => a.id === appId) ?? getApp(appId) : undefined),
+    [data.apps],
+  );
+
+  const isSuperadminRole = admin?.role === 'superadmin' || isRootAdmin();
 
   const value: CrmContextValue = {
     data,
     connection,
     pendingAdminChanges: outbox.filter((op) => op.asAdmin).length,
     admin,
-    adminActor: { id: ADMIN_SENDER_ID, name: admin?.name ?? 'Superadmin', role: 'admin' },
+    adminActor: { id: admin?.id || ADMIN_SENDER_ID, name: admin?.name ?? 'Superadmin', role: 'admin' },
     requester,
     requesterActor: requester ? { id: requester.id, name: requester.name, role: 'requester' } : null,
     settings,
@@ -283,6 +323,10 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
     statusLabel,
     priorityLabel,
     categoryLabel,
+    formatRelTime,
+    ticketSla,
+    findApp,
+    isSuperadminRole,
     cannedResponses,
     updateCannedResponses,
     loginAdmin: useCallback(async (email: string, password: string) => {
@@ -300,8 +344,8 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
       const updated = runUpdateAdminProfileName(name);
       if (updated) setAdmin(updated);
     }, []),
-    handoff: useCallback(async (params: HandoffParams) => {
-      const user = await runHandoff(params);
+    handoff: useCallback(async (params: HandoffParams, requesterToken?: string) => {
+      const user = await runHandoff(params, requesterToken);
       setRequesterId(user.id);
       return user;
     }, []),

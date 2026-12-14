@@ -10,17 +10,10 @@ export interface TeamMember {
   lastActiveAt: string;
 }
 
-export interface PermissionDefinition {
-  key: string;
-  category: string;
-  label: string;
-  description: string;
-  allowedRoles: UserRole[];
-}
-
 export interface InvitationInput {
   name: string;
   email: string;
   role: UserRole;
   assignedApps: string[];
+  password?: string;
 }

@@ -86,23 +86,6 @@ export function applyRemoteNotifications(remote: AppNotification[]): void {
   notify();
 }
 
-export function addNotification(
-  input: Omit<AppNotification, 'id' | 'createdAt' | 'read'>,
-): AppNotification {
-  const newNotif: AppNotification = {
-    ...input,
-    id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    read: false,
-    createdAt: new Date().toISOString(),
-  };
-
-  cache = [newNotif, ...cache].slice(0, 50); // Keep max 50 items
-  writeNotifications(cache);
-  enqueueAdminSync('notifications', newNotif as unknown as Item);
-  notify();
-  return newNotif;
-}
-
 /**
  * Evaluates active tickets to synthesize system alerts & reminders:
  * - Urgent open tickets -> critical alert

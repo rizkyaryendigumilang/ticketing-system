@@ -3,9 +3,10 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, ExternalLink, MessageSquare, Send, Sparkles, Star } from 'lucide-react';
 import { CATEGORY_LABEL, STATUS_LABEL } from '../../config/vpsAppsConfig';
 import { useCrm } from '../../context/CrmContext';
-import { timeAgo, visibleMessages } from '../../services/crmLogic';
+import { visibleMessages } from '../../services/crmLogic';
 import { markSolvedByRequester, replyToTicket, submitSatisfactionFeedback } from '../../services/ticketCrmService';
 import type { TicketStatus } from '../../types/crm';
+import { AttachmentGrid } from '../../components/common/AttachmentGrid';
 import { PriorityBadge } from '../../components/common/PriorityBadge';
 import { ScreenshotUploader } from '../../components/common/ScreenshotUploader';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -19,28 +20,17 @@ const STEPS: TicketStatus[] = ['open', 'in_progress', 'waiting_on_user', 'solved
 
 export function PortalTicketViewPage() {
   const { id } = useParams<{ id: string }>();
-  const { data, requester, requesterActor } = useCrm();
+  const { data, requester, requesterActor, formatRelTime } = useCrm();
   const toast = useToast();
 
   const [replyBody, setReplyBody] = useState('');
   const [attachments, setAttachments] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const [csatRating, setCsatRating] = useState<number>(0);
   const [csatComment, setCsatComment] = useState<string>('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const ticket = data.tickets.find((t) => t.id === id) ?? null;
-
-  // Escape key handler for lightbox
-  React.useEffect(() => {
-    if (!lightboxImg) return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxImg(null);
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [lightboxImg]);
 
   // Security check: requester can only view their own ticket within their respective app
   const isOwner =
@@ -255,26 +245,9 @@ export function PortalTicketViewPage() {
         {ticket.attachments.length > 0 && (
           <div className="mt-3.5 border-t border-line pt-3">
             <p className="mb-2 text-xs font-medium text-ink-muted">
-              Tangkapan Layar Terlampir ({ticket.attachments.length})
+              Lampiran ({ticket.attachments.length})
             </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {ticket.attachments.map((src, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setLightboxImg(src)}
-                  className="overflow-hidden rounded border border-line bg-subtle hover:border-ink transition-colors"
-                >
-                  <img
-                    src={src}
-                    alt={`Tangkapan Layar ${idx + 1}`}
-                    loading="lazy"
-                    decoding="async"
-                    className="h-24 w-full object-cover"
-                  />
-                </button>
-              ))}
-            </div>
+            <AttachmentGrid urls={ticket.attachments} />
           </div>
         )}
       </div>
@@ -301,7 +274,7 @@ export function PortalTicketViewPage() {
               if (m.senderRole === 'system') {
                 return (
                   <div key={m.id} className="bg-subtle/40 px-4 py-2 text-center text-[11px] text-ink-muted tabular-nums">
-                    {m.body} · {timeAgo(m.createdAt)}
+                    {m.body} · {formatRelTime(m.createdAt)}
                   </div>
                 );
               }
@@ -328,29 +301,14 @@ export function PortalTicketViewPage() {
                         {isFromAdmin ? 'Admin Helpdesk' : requester.appRole}
                       </span>
                     </div>
-                    <span className="text-[11px] text-ink-faint">{timeAgo(m.createdAt)}</span>
+                    <span className="text-[11px] text-ink-faint">{formatRelTime(m.createdAt)}</span>
                   </div>
                   <div className="mt-2.5 pl-8 text-xs leading-relaxed text-ink font-sans">
                     <FormattedMessage text={m.body} />
                   </div>
                   {m.attachments && m.attachments.length > 0 && (
-                    <div className="mt-2.5 pl-8 flex flex-wrap gap-2">
-                      {m.attachments.map((src, i) => (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => setLightboxImg(src)}
-                          className="overflow-hidden rounded border border-line hover:border-ink transition-colors"
-                        >
-                          <img
-                            src={src}
-                            alt={`Lampiran ${i + 1}`}
-                            loading="lazy"
-                            decoding="async"
-                            className="h-16 w-24 object-cover"
-                          />
-                        </button>
-                      ))}
+                    <div className="mt-2.5 pl-8">
+                      <AttachmentGrid urls={m.attachments} size="sm" />
                     </div>
                   )}
                 </div>
@@ -432,21 +390,6 @@ export function PortalTicketViewPage() {
             </button>
           </div>
         </form>
-      )}
-
-      {/* Lightbox Modal */}
-      {lightboxImg && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
-          onClick={() => setLightboxImg(null)}
-        >
-          <img
-            src={lightboxImg}
-            alt="Lampiran diperbesar"
-            decoding="async"
-            className="max-h-[88vh] max-w-full rounded border border-white/20 object-contain shadow-xl"
-          />
-        </div>
       )}
     </div>
   );

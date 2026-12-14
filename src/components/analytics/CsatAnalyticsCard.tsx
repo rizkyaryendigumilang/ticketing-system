@@ -3,13 +3,14 @@ import { Star, MessageSquareQuote, ThumbsUp, HeartHandshake, Filter } from 'luci
 import type { Ticket } from '../../types/crm';
 import { VPS_APPS, getApp } from '../../config/vpsAppsConfig';
 import { AppBadge } from '../common/AppBadge';
-import { timeAgo } from '../../services/crmLogic';
+import { useCrm } from '../../context/CrmContext';
 
 interface Props {
   tickets: Ticket[];
 }
 
 export function CsatAnalyticsCard({ tickets }: Props) {
+  const { formatRelTime } = useCrm();
   const [selectedApp, setSelectedApp] = useState<string>('all');
 
   const ratedTickets = useMemo(() => {
@@ -203,7 +204,7 @@ export function CsatAnalyticsCard({ tickets }: Props) {
                 </div>
                 <div className="mt-2 pt-2 border-t border-line/50 flex items-center justify-between text-[11px] text-ink-muted">
                   <span className="font-mono">Tiket #{t.ticketNumber}</span>
-                  <span>{timeAgo(t.updatedAt)}</span>
+                  <span>{formatRelTime(t.updatedAt)}</span>
                 </div>
               </div>
             ))}

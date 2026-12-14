@@ -24,10 +24,12 @@ import {
   type ApiKeyRecord,
   type ApiScope,
 } from '../../../services/apiKeyService';
+import { getConnection } from '../../../services/pbClient';
 
 export function SecurityTab() {
-  const { settings, updateSettings, adminActor, t } = useCrm();
+  const { settings, updateSettings, adminActor, formatRelTime, t } = useCrm();
   const toast = useToast();
+  const connection = getConnection();
 
   // HMAC Secret & SSO settings
   const [handoffSecret, setHandoffSecret] = useState(settings.handoffSecret);
@@ -55,7 +57,11 @@ export function SecurityTab() {
 
   const handleSaveSecurity = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanSecret = handoffSecret.trim() || 'vps-helpdesk-secret-key';
+    const cleanSecret = handoffSecret.trim();
+    if (enforceHandoffSignatures && cleanSecret.length < 16) {
+      toast.error('Kunci rahasia HMAC minimal 16 karakter sebelum mewajibkan tanda tangan digital.');
+      return;
+    }
     const origins = allowedOrigins
       .split('\n')
       .map((s) => s.trim())
@@ -137,8 +143,23 @@ export function SecurityTab() {
           <h2 className="text-sm font-semibold text-ink">{t('settings.tabSecurity')}</h2>
         </div>
         <p className="mt-2 text-xs text-ink-muted">
-          Konfigurasi tanda tangan kriptografis HMAC-SHA256 untuk memverifikasi autentisitas link handoff dari 7 aplikasi VPS.
+          Konfigurasi tanda tangan kriptografis HMAC-SHA256 untuk memverifikasi autentisitas link handoff dari aplikasi VPS.
         </p>
+
+        {(!settings.enforceHandoffSignatures || !settings.handoffSecret) && (
+          <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-300">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <div className="space-y-1">
+              <p className="font-semibold">Perlindungan Handoff Belum Ketat</p>
+              <p className="text-[11px] leading-relaxed">
+                {!settings.handoffSecret
+                  ? 'HMAC Secret Key masih kosong. Klik tombol pembuat kunci acak di bawah lalu simpan.'
+                  : 'Mode Wajib Tanda Tangan (HMAC) sedang nonaktif — saat nonaktif, permintaan API pelapor hanya mengandalkan kecocokan app_id & requester_uid. Aktifkan untuk produksi.'}
+                {connection !== 'online' ? ' (Pastikan juga server PocketBase & pb_hooks aktif.)' : ''}
+              </p>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSaveSecurity} className="mt-5 space-y-4 text-xs max-w-lg">
           <div>
@@ -372,6 +393,7 @@ export function SecurityTab() {
                 <th className="py-2.5 px-3">Prefix Identitas</th>
                 <th className="py-2.5 px-3">Aplikasi</th>
                 <th className="py-2.5 px-3">Hak Akses</th>
+                <th className="py-2.5 px-3">Terakhir Dipakai</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 px-3 text-right">Aksi</th>
               </tr>
@@ -379,7 +401,7 @@ export function SecurityTab() {
             <tbody className="divide-y divide-line/60">
               {apiKeys.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-xs text-ink-muted italic">
+                  <td colSpan={7} className="py-6 text-center text-xs text-ink-muted italic">
                     Belum ada kunci API yang dibuat. Klik tombol di atas untuk membuat kunci baru.
                   </td>
                 </tr>
@@ -408,6 +430,9 @@ export function SecurityTab() {
                           </span>
                         ))}
                       </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-[11px] text-ink-muted tabular-nums">
+                      {k.lastUsedAt ? formatRelTime(k.lastUsedAt) : 'Belum pernah'}
                     </td>
                     <td className="py-2.5 px-3">
                       {k.isRevoked ? (
@@ -438,6 +463,13 @@ export function SecurityTab() {
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className="mt-4 rounded-xl border border-line/60 bg-subtle/30 p-3 text-[11px] text-ink-muted space-y-1">
+          <div className="font-semibold text-ink">Endpoint REST Kunci API (`Authorization: Bearer vps_live_...`):</div>
+          <div className="font-mono text-[10px] leading-relaxed">
+            GET /api/helpdesk/tickets · POST /api/helpdesk/tickets · PATCH /api/helpdesk/tickets/:id · POST /api/helpdesk/tickets/:id/messages · GET /api/helpdesk/kb · GET /api/helpdesk/stats · POST /api/helpdesk/inbound-email
+          </div>
         </div>
       </div>
     </div>

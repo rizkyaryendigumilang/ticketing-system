@@ -8,7 +8,9 @@ import {
   STATUS_ORDER,
   VPS_APPS,
 } from '../../config/vpsAppsConfig';
-import { downloadTicketsCsv, filterTickets, sortQueue, timeAgo } from '../../services/crmLogic';
+import { downloadTicketsCsv, filterTickets, sortQueue } from '../../services/crmLogic';
+import { bulkUpdateTickets } from '../../services/ticketCrmService';
+import { getTeamMembers } from '../../services/teamService';
 import type { Ticket, TicketCategory, TicketMessage, TicketPriority, TicketStatus } from '../../types/crm';
 import { AppBadge } from '../common/AppBadge';
 import { PriorityBadge } from '../common/PriorityBadge';
@@ -17,6 +19,7 @@ import { SlaBadge } from '../common/SlaBadge';
 import { EmptyState } from '../common/EmptyState';
 import { TicketPeekDrawer } from './TicketPeekDrawer';
 import { useCrm } from '../../context/CrmContext';
+import { useToast } from '../../context/ToastContext';
 
 interface Props {
   tickets: Ticket[];
@@ -55,10 +58,15 @@ export function TicketInboxTable({
   onTicketClick,
   onQuickStatusChange,
 }: Props) {
-  const { t, statusLabel, priorityLabel, categoryLabel, adminActor } = useCrm();
+  const { data, t, statusLabel, priorityLabel, categoryLabel, adminActor, formatRelTime } = useCrm();
+  const toast = useToast();
+  const appsList = data.apps.length ? data.apps : VPS_APPS;
 
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
   const [peekingTicket, setPeekingTicket] = useState<Ticket | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const myCount = tickets.filter((t) => t.assignedTo === adminActor.id).length;
@@ -77,14 +85,88 @@ export function TicketInboxTable({
     }),
   );
 
-  // Clamp keyboard selection whenever active filters shrink the filtered list
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedTickets = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedApp, selectedStatus, selectedPriority, selectedCategory, searchQuery, assignedFilter, pageSize]);
+
   useEffect(() => {
     setHighlightedIndex((prev) => {
-      if (filtered.length === 0) return -1;
-      if (prev >= filtered.length) return filtered.length - 1;
+      if (pagedTickets.length === 0) return -1;
+      if (prev >= pagedTickets.length) return pagedTickets.length - 1;
       return prev;
     });
-  }, [filtered.length]);
+  }, [pagedTickets.length]);
+
+  const toggleSelectAllPage = () => {
+    const pageIds = pagedTickets.map((t) => t.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of pageIds) {
+        if (allSelected) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const toggleRowSelection = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectedTickets = tickets.filter((tk) => selectedIds.has(tk.id));
+
+  const applyBulkStatus = (status: TicketStatus) => {
+    if (selectedTickets.length === 0) return;
+    const count = bulkUpdateTickets(selectedTickets, { status }, adminActor);
+    toast.success(`${count} tiket diubah statusnya menjadi ${statusLabel(status)}.`);
+    setSelectedIds(new Set());
+  };
+
+  const applyBulkPriority = (priority: TicketPriority) => {
+    if (selectedTickets.length === 0) return;
+    const count = bulkUpdateTickets(selectedTickets, { priority }, adminActor);
+    toast.success(`${count} tiket diubah prioritasnya menjadi ${priorityLabel(priority)}.`);
+    setSelectedIds(new Set());
+  };
+
+  const applyBulkAssign = (assigneeId: string) => {
+    if (selectedTickets.length === 0) return;
+    if (assigneeId === '__unassign__') {
+      const count = bulkUpdateTickets(selectedTickets, { assignee: null }, adminActor);
+      toast.info(`Penugasan dilepas dari ${count} tiket.`);
+      setSelectedIds(new Set());
+      return;
+    }
+    if (assigneeId === adminActor.id) {
+      const count = bulkUpdateTickets(
+        selectedTickets,
+        { assignee: { id: adminActor.id, name: adminActor.name, role: adminActor.role } },
+        adminActor,
+      );
+      toast.success(`${count} tiket ditugaskan ke Anda.`);
+      setSelectedIds(new Set());
+      return;
+    }
+    const member = getTeamMembers().find((m) => m.id === assigneeId);
+    if (!member) return;
+    const count = bulkUpdateTickets(
+      selectedTickets,
+      { assignee: { id: member.id, name: member.name, role: member.role } },
+      adminActor,
+    );
+    toast.success(`${count} tiket ditugaskan ke ${member.name}.`);
+    setSelectedIds(new Set());
+  };
 
   // Keyboard navigation shortcuts: j (down), k (up), Enter (open), / (search)
   useEffect(() => {
@@ -100,24 +182,24 @@ export function TicketInboxTable({
       }
       if (e.key === 'j' || e.key === 'ArrowDown') {
         e.preventDefault();
-        setHighlightedIndex((prev) => Math.min(prev + 1, filtered.length - 1));
+        setHighlightedIndex((prev) => Math.min(prev + 1, pagedTickets.length - 1));
       } else if (e.key === 'k' || e.key === 'ArrowUp') {
         e.preventDefault();
         setHighlightedIndex((prev) => Math.max(prev - 1, 0));
       } else if (
         e.key === 'Enter' &&
         highlightedIndex >= 0 &&
-        highlightedIndex < filtered.length
+        highlightedIndex < pagedTickets.length
       ) {
         e.preventDefault();
-        onTicketClick(filtered[highlightedIndex].id);
+        onTicketClick(pagedTickets[highlightedIndex].id);
       } else if (
         e.key === ' ' &&
         highlightedIndex >= 0 &&
-        highlightedIndex < filtered.length
+        highlightedIndex < pagedTickets.length
       ) {
         e.preventDefault();
-        setPeekingTicket(filtered[highlightedIndex]);
+        setPeekingTicket(pagedTickets[highlightedIndex]);
       } else if (e.key === '/') {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -125,7 +207,7 @@ export function TicketInboxTable({
     };
     window.addEventListener('keydown', handleTableKeys);
     return () => window.removeEventListener('keydown', handleTableKeys);
-  }, [filtered, highlightedIndex, onTicketClick]);
+  }, [pagedTickets, highlightedIndex, onTicketClick]);
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -242,8 +324,8 @@ export function TicketInboxTable({
               onChange={(e) => onAppChange(e.target.value)}
               className="rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs text-ink shadow-xs focus:border-ink focus:ring-2 focus:ring-ink/5 focus:outline-none transition-all"
             >
-              <option value="all">{t('tickets.filterAllApps')} (7)</option>
-              {VPS_APPS.map((app) => (
+              <option value="all">{t('tickets.filterAllApps')} ({appsList.length})</option>
+              {appsList.map((app) => (
                 <option key={app.id} value={app.id}>
                   [{app.prefix}] {app.name}
                 </option>
@@ -439,6 +521,66 @@ export function TicketInboxTable({
         </div>
       )}
 
+      {/* Bulk Action Toolbar */}
+      {selectedTickets.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line bg-ink/5 px-3 py-2 text-xs">
+          <span className="font-semibold text-ink">{selectedTickets.length} tiket dipilih</span>
+          <select
+            aria-label="Ubah status massal"
+            defaultValue=""
+            onChange={(e) => {
+              if (e.target.value) applyBulkStatus(e.target.value as TicketStatus);
+              e.target.value = '';
+            }}
+            className="rounded border border-line bg-panel px-2 py-1 text-xs text-ink"
+          >
+            <option value="" disabled>Ubah Status Massal...</option>
+            {STATUS_ORDER.map((st) => (
+              <option key={st} value={st}>{statusLabel(st)}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Ubah prioritas massal"
+            defaultValue=""
+            onChange={(e) => {
+              if (e.target.value) applyBulkPriority(e.target.value as TicketPriority);
+              e.target.value = '';
+            }}
+            className="rounded border border-line bg-panel px-2 py-1 text-xs text-ink"
+          >
+            <option value="" disabled>Ubah Prioritas Massal...</option>
+            {PRIORITY_ORDER.map((pr) => (
+              <option key={pr} value={pr}>{priorityLabel(pr)}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Tugaskan PIC massal"
+            defaultValue=""
+            onChange={(e) => {
+              if (e.target.value) applyBulkAssign(e.target.value);
+              e.target.value = '';
+            }}
+            className="rounded border border-line bg-panel px-2 py-1 text-xs text-ink"
+          >
+            <option value="" disabled>Tugaskan PIC Massal...</option>
+            <option value={adminActor.id}>Ke Saya ({adminActor.name})</option>
+            {getTeamMembers()
+              .filter((m) => m.status === 'active' && m.id !== adminActor.id)
+              .map((m) => (
+                <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
+              ))}
+            <option value="__unassign__">Lepas Penugasan</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => setSelectedIds(new Set())}
+            className="ml-auto rounded border border-line bg-panel px-2 py-1 text-[11px] text-ink-muted hover:text-ink"
+          >
+            Batal Pilih
+          </button>
+        </div>
+      )}
+
       {/* Table */}
       {filtered.length === 0 ? (
         <EmptyState
@@ -461,7 +603,7 @@ export function TicketInboxTable({
         <>
           {/* Mobile Card List (sm:hidden) - Apple / Linear grade mobile inbox */}
           <div className="divide-y divide-line/60 sm:hidden">
-            {filtered.map((ticket) => {
+            {pagedTickets.map((ticket) => {
               const isOpen = ticket.status === 'open';
               return (
                 <div
@@ -510,7 +652,7 @@ export function TicketInboxTable({
                       <PriorityBadge priority={ticket.priority} />
                     </div>
                     <span className="font-mono text-[10px] text-ink-muted tabular-nums">
-                      {timeAgo(ticket.createdAt)}
+                      {formatRelTime(ticket.createdAt)}
                     </span>
                   </div>
                 </div>
@@ -523,7 +665,16 @@ export function TicketInboxTable({
             <table className="w-full border-collapse text-left text-xs table-hover-pill">
             <thead>
               <tr className="border-b border-line bg-subtle/70 text-[11px] font-semibold text-ink-muted">
-                <th className="py-2.5 pl-4 pr-2">{t('tickets.colTicket')}</th>
+                <th className="py-2.5 pl-3 pr-1 w-8">
+                  <input
+                    type="checkbox"
+                    aria-label="Pilih semua tiket di halaman ini"
+                    checked={pagedTickets.length > 0 && pagedTickets.every((t) => selectedIds.has(t.id))}
+                    onChange={toggleSelectAllPage}
+                    className="h-3.5 w-3.5 rounded border-line text-ink cursor-pointer"
+                  />
+                </th>
+                <th className="py-2.5 pl-2 pr-2">{t('tickets.colTicket')}</th>
                 <th className="px-2 py-2.5">{t('tickets.colApp')}</th>
                 <th className="px-2 py-2.5">{t('tickets.colSubject')}</th>
                 <th className="px-2 py-2.5">{t('tickets.colRequester')}</th>
@@ -535,7 +686,7 @@ export function TicketInboxTable({
               </tr>
             </thead>
             <tbody className="divide-y divide-line/70">
-              {filtered.map((ticket, idx) => {
+              {pagedTickets.map((ticket, idx) => {
                 const isOpen = ticket.status === 'open';
                 const isHighlighted = idx === highlightedIndex;
                 return (
@@ -543,14 +694,25 @@ export function TicketInboxTable({
                     key={ticket.id}
                     onClick={() => onTicketClick(ticket.id)}
                     className={`group cursor-pointer transition-colors duration-150 ease-ignara ${
-                      isHighlighted
+                      selectedIds.has(ticket.id)
+                        ? 'bg-accent/5'
+                        : isHighlighted
                         ? 'bg-ink/10 ring-1 ring-inset ring-ink/30'
                         : isOpen
                           ? 'bg-rose-500/[0.03] hover:bg-rose-500/[0.07]'
                           : 'hover:bg-subtle/60'
                     }`}
                   >
-                    <td className="whitespace-nowrap py-3 pl-4 pr-2 font-mono font-semibold text-ink">
+                    <td className="py-3 pl-3 pr-1" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Pilih ${ticket.ticketNumber}`}
+                        checked={selectedIds.has(ticket.id)}
+                        onChange={() => toggleRowSelection(ticket.id)}
+                        className="h-3.5 w-3.5 rounded border-line text-ink cursor-pointer"
+                      />
+                    </td>
+                    <td className="whitespace-nowrap py-3 pl-2 pr-2 font-mono font-semibold text-ink">
                       <div className="flex items-center gap-2">
                         {isOpen ? (
                           <span
@@ -668,7 +830,7 @@ export function TicketInboxTable({
                     </td>
 
                     <td className="whitespace-nowrap py-3 pl-2 pr-4 text-right font-mono text-[11px] text-ink-muted tabular-nums">
-                      {timeAgo(ticket.createdAt)}
+                      {formatRelTime(ticket.createdAt)}
                     </td>
                   </tr>
                 );
@@ -697,9 +859,42 @@ export function TicketInboxTable({
             <kbd className="rounded border border-line bg-panel px-1.5 py-0.5 font-mono text-[10px] text-ink shadow-2xs">/</kbd> Cari tiket
           </span>
         </div>
-        <span className="font-mono text-[10px] text-ink-faint">
-          Pintasan Keyboard Aktif · {filtered.length} dari {tickets.length}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 text-[11px]">
+            <select
+              aria-label="Baris per halaman"
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className="rounded border border-line bg-panel px-1.5 py-0.5 text-[11px] text-ink"
+            >
+              <option value={25}>25 / hal</option>
+              <option value={50}>50 / hal</option>
+              <option value={100}>100 / hal</option>
+            </select>
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="rounded border border-line bg-panel px-2 py-0.5 text-[11px] text-ink disabled:opacity-40"
+            >
+              Prev
+            </button>
+            <span className="font-mono text-[11px] text-ink">
+              Hal {safePage}/{totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="rounded border border-line bg-panel px-2 py-0.5 text-[11px] text-ink disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+          <span className="font-mono text-[10px] text-ink-faint">
+            Pintasan Keyboard · {filtered.length} dari {tickets.length}
+          </span>
+        </div>
       </div>
 
       {/* Quick Peek Drawer */}

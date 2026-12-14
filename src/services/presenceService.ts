@@ -1,7 +1,7 @@
 /**
  * Real-time agent presence and collision detection service.
  * Tracks which operators are currently viewing or drafting replies on the same ticket.
- * Uses BroadcastChannel and storage events for cross-tab synchronization.
+ * Combines local BroadcastChannel/localStorage with cross-device PocketBase sync callbacks.
  */
 
 export interface AgentPresence {
@@ -15,6 +15,18 @@ export interface AgentPresence {
 const PRESENCE_STORAGE_KEY = 'helpdesk_agent_presence_v1';
 const HEARTBEAT_TTL_MS = 15_000; // Agent considered inactive after 15s without ping
 const listeners = new Set<() => void>();
+const remotePresence = new Map<string, AgentPresence>();
+let presenceTransport: {
+  upsert?: (entry: AgentPresence) => void;
+  remove?: (ticketId: string, actorId: string) => void;
+} = {};
+
+export function registerPresenceTransport(transport: {
+  upsert?: (entry: AgentPresence) => void;
+  remove?: (ticketId: string, actorId: string) => void;
+}) {
+  presenceTransport = transport;
+}
 
 let channel: BroadcastChannel | null = null;
 if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -46,6 +58,10 @@ function notify() {
   });
 }
 
+function presenceKey(ticketId: string, actorId: string): string {
+  return `${ticketId}:${actorId}`;
+}
+
 function getStoredPresence(): AgentPresence[] {
   if (typeof localStorage === 'undefined') return [];
   try {
@@ -70,22 +86,50 @@ function saveStoredPresence(list: AgentPresence[]) {
   }
 }
 
+export function applyRemotePresence(entries: AgentPresence[]): void {
+  const now = Date.now();
+  remotePresence.clear();
+  for (const entry of entries) {
+    if (now - entry.lastPing < HEARTBEAT_TTL_MS) {
+      remotePresence.set(presenceKey(entry.ticketId, entry.actorId), entry);
+    }
+  }
+  notify();
+}
+
+export function upsertRemotePresence(entry: AgentPresence): void {
+  if (Date.now() - entry.lastPing < HEARTBEAT_TTL_MS) {
+    remotePresence.set(presenceKey(entry.ticketId, entry.actorId), entry);
+  } else {
+    remotePresence.delete(presenceKey(entry.ticketId, entry.actorId));
+  }
+  notify();
+}
+
+export function removeRemotePresence(ticketId: string, actorId: string): void {
+  if (remotePresence.delete(presenceKey(ticketId, actorId))) {
+    notify();
+  }
+}
+
 export function pingPresence(
   ticketId: string,
   actor: { id: string; name: string },
   isTyping = false,
 ) {
-  const current = getStoredPresence().filter(
-    (p) => !(p.ticketId === ticketId && p.actorId === actor.id),
-  );
-  current.push({
+  const entry: AgentPresence = {
     ticketId,
     actorId: actor.id,
     actorName: actor.name,
     isTyping,
     lastPing: Date.now(),
-  });
+  };
+  const current = getStoredPresence().filter(
+    (p) => !(p.ticketId === ticketId && p.actorId === actor.id),
+  );
+  current.push(entry);
   saveStoredPresence(current);
+  presenceTransport.upsert?.(entry);
 }
 
 export function leavePresence(ticketId: string, actorId: string) {
@@ -93,14 +137,30 @@ export function leavePresence(ticketId: string, actorId: string) {
     (p) => !(p.ticketId === ticketId && p.actorId === actorId),
   );
   saveStoredPresence(current);
+  remotePresence.delete(presenceKey(ticketId, actorId));
+  presenceTransport.remove?.(ticketId, actorId);
 }
 
 export function getTicketViewers(
   ticketId: string,
   currentActorId: string,
 ): AgentPresence[] {
-  const all = getStoredPresence();
-  return all.filter((p) => p.ticketId === ticketId && p.actorId !== currentActorId);
+  const now = Date.now();
+  const merged = new Map<string, AgentPresence>();
+  for (const p of getStoredPresence()) {
+    merged.set(presenceKey(p.ticketId, p.actorId), p);
+  }
+  for (const [k, p] of remotePresence.entries()) {
+    if (now - p.lastPing < HEARTBEAT_TTL_MS) {
+      const prev = merged.get(k);
+      if (!prev || p.lastPing > prev.lastPing) merged.set(k, p);
+    } else {
+      remotePresence.delete(k);
+    }
+  }
+  return Array.from(merged.values()).filter(
+    (p) => p.ticketId === ticketId && p.actorId !== currentActorId && now - p.lastPing < HEARTBEAT_TTL_MS,
+  );
 }
 
 export function subscribePresence(callback: () => void): () => void {

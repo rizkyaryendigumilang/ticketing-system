@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell } from 'lucide-react';
+import { Bell, Mail } from 'lucide-react';
 import { useCrm } from '../../../context/CrmContext';
 import { useToast } from '../../../context/ToastContext';
 import { formatDateTime } from '../../../services/crmLogic';
@@ -13,6 +13,7 @@ export function NotificationsTab() {
   const [telegramChatId, setTelegramChatId] = useState(settings.telegramChatId);
   const [notifyOnUrgentOnly, setNotifyOnUrgentOnly] = useState(settings.notifyOnUrgentOnly);
   const [desktopNotificationSound, setDesktopNotificationSound] = useState(settings.desktopNotificationSound);
+  const [emailNotificationsEnabled, setEmailNotificationsEnabled] = useState(Boolean(settings.emailNotificationsEnabled));
   const [testingTelegram, setTestingTelegram] = useState(false);
 
   const handleSaveNotifications = (e: React.FormEvent) => {
@@ -24,6 +25,7 @@ export function NotificationsTab() {
       telegramChatId,
       notifyOnUrgentOnly,
       desktopNotificationSound,
+      emailNotificationsEnabled,
     });
     toast.success(t('settings.saved'));
   };
@@ -133,6 +135,27 @@ export function NotificationsTab() {
                 className="h-3.5 w-3.5 rounded border-line text-ink"
               />
               <span className="text-ink-muted">Bunyikan audio saat tiket baru masuk di meja kerja</span>
+            </label>
+          </div>
+
+          <div className="border-t border-line pt-4 space-y-2">
+            <div className="flex items-center gap-2">
+              <Mail className="h-4 w-4 text-ink" />
+              <h3 className="text-xs font-semibold text-ink">Notifikasi Email Pelapor (SMTP PocketBase)</h3>
+            </div>
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={emailNotificationsEnabled}
+                onChange={(e) => setEmailNotificationsEnabled(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-line text-ink"
+              />
+              <div>
+                <span className="font-semibold text-ink">Kirim email ke pelapor saat tiket dibalas atau diselesaikan</span>
+                <p className="text-[11px] text-ink-muted mt-0.5">
+                  Menggunakan konfigurasi Mailer/SMTP pada PocketBase VPS (dikirim apabila pelapor memiliki alamat email valid). Untuk balasan email masuk otomatis, arahkan bridge email Anda ke <code className="font-mono">POST /api/helpdesk/inbound-email</code>.
+                </p>
+              </div>
             </label>
           </div>
 

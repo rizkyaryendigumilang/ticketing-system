@@ -27,11 +27,24 @@ export function HandoffRedirectPage() {
 
     processedRef.current = currentKey;
     const openNewForm = searchParams.get('new') === '1';
+    if (searchParams.get('embed') === '1') {
+      try {
+        sessionStorage.setItem('vps-crm:embed', '1');
+      } catch {
+        // ignore
+      }
+    } else if (searchParams.get('embed') === '0') {
+      try {
+        sessionStorage.removeItem('vps-crm:embed');
+      } catch {
+        // ignore
+      }
+    }
     let cancelled = false;
 
-    const proceedHandoff = async () => {
+    const proceedHandoff = async (requesterToken?: string) => {
       try {
-        const user = await handoff(result.params);
+        const user = await handoff(result.params, requesterToken);
 
         // If auto_submit is 1 and problem details are given, create ticket immediately and direct to ticket view!
         if (result.params.autoSubmit && (result.params.subject || result.params.description)) {
@@ -102,7 +115,7 @@ export function HandoffRedirectPage() {
             setError(remote.reason || 'Tanda tangan keamanan link bantuan tidak valid atau kedaluwarsa.');
             return;
           }
-          await proceedHandoff();
+          await proceedHandoff(remote.requesterToken);
           return;
         }
 
@@ -111,7 +124,7 @@ export function HandoffRedirectPage() {
           return;
         }
 
-        const secret = latestSettings?.handoffSecret || import.meta.env.VITE_HANDOFF_SECRET || '';
+        const secret = latestSettings?.handoffSecret || '';
         if (!secret) {
           setError('Verifikasi tanda tangan HMAC memerlukan server hook aktif atau kunci handoff terkonfigurasi.');
           return;

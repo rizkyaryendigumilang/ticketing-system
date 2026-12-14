@@ -9,12 +9,15 @@ import {
   toPbRecord,
 } from './pbSchema.ts';
 
-test('pbSchema: all 11 collections map cleanly between TS models and PocketBase records', () => {
-  assert.equal(COLLECTIONS.length, 11);
+test('pbSchema: all 14 collections map cleanly between TS models and PocketBase records', () => {
+  assert.equal(COLLECTIONS.length, 14);
+  assert.ok(COLLECTIONS.some((c) => c.name === 'agents' && c.type === 'auth'));
+  assert.ok(COLLECTIONS.some((c) => c.name === 'kb_articles' && c.listRule === ''));
+  assert.ok(COLLECTIONS.some((c) => c.name === 'ticket_presence'));
   assert.ok(COLLECTIONS.some((c) => c.name === 'public_config' && c.listRule === '' && c.viewRule === ''));
   const sysCol = COLLECTIONS.find((c) => c.name === 'system_settings')!;
-  assert.equal(sysCol.listRule, null);
-  assert.equal(sysCol.viewRule, null);
+  assert.ok(String(sysCol.listRule).includes('_superusers'));
+  assert.ok(String(sysCol.viewRule).includes('agents'));
 
   const ticketSchema = COLLECTIONS.find((c) => c.name === 'tickets')!;
   assert.ok(ticketSchema.createRule?.includes('requester_id.app_slug = @request.body.app_id'));
@@ -65,6 +68,18 @@ test('pbSchema: all 11 collections map cleanly between TS models and PocketBase 
   assert.equal(restoredLog.id, 'log-1731140000-x1y2z');
   assert.equal(restoredLog.timestamp, '2026-12-03T08:00:00.000Z');
   assert.ok('allowedOrigins' in FIELD_MAP.system_settings);
+  assert.ok('outboundWebhookSecret' in FIELD_MAP.system_settings);
+  assert.ok('slaBusinessHoursOnly' in FIELD_MAP.public_config);
+
+  const kbPayload = toPbRecord('kb_articles', {
+    id: 'kb-test-01',
+    appId: 'snackloop',
+    title: 'Cara Reset Printer',
+    summary: 'Panduan cepat',
+    steps: ['Langkah 1'],
+  });
+  assert.equal(kbPayload.client_id, 'kb-test-01');
+  assert.equal(fromPbRecord('kb_articles', kbPayload).id, 'kb-test-01');
 });
 
 test('pbSchema: reconcileCollectionSchema resolves relations and updates existing legacy collections safely', () => {

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   compositeKeyOf,
+  computeElapsedBusinessMs,
   computeTicketSla,
   computeTrendMetrics,
   constantTimeCompare,
@@ -12,12 +13,14 @@ import {
   formatDateTime,
   formatTicketsCsv,
   isOriginAllowed,
+  isSafePublicWebhookUrl,
   newId,
   nextTicketNumber,
   parseHandoff,
   safeHttpUrl,
   sortQueue,
   statusAfterRequesterReply,
+  toDateKey,
   verifyHandoffSignature,
   visibleMessages,
 } from './crmLogic.ts';
@@ -399,4 +402,66 @@ test('isOriginAllowed, custom handoff maxAgeSeconds, and formatDateTime work cle
   assert.notEqual(wib, utc);
   assert.equal(formatDateTime('invalid-date', 'Invalid/Zone'), '-');
   assert.notEqual(formatDateTime('2026-12-07T00:30:00.000Z', 'Invalid/Zone'), '-');
+});
+
+test('toDateKey and computeTrendMetrics bucket midnight boundaries by configured timezone', () => {
+  // 2026-11-12T20:00:00Z is 2026-11-13 03:00 WIB (Asia/Jakarta), still 2026-11-12 in UTC
+  const lateUtcIso = '2026-11-12T20:00:00.000Z';
+  assert.equal(toDateKey(lateUtcIso, 'UTC'), '2026-11-12');
+  assert.equal(toDateKey(lateUtcIso, 'Asia/Jakarta'), '2026-11-13');
+
+  const sample: Ticket[] = [
+    t('T-WIB', 'open', 'high', lateUtcIso),
+    t('T-WIB-PROG', 'waiting_on_user', 'low', lateUtcIso),
+  ];
+  const fakeNow = Date.parse('2026-11-13T10:00:00.000Z'); // 17:00 WIB on 2026-11-13
+
+  const wibMetrics = computeTrendMetrics(sample, 3, fakeNow, 'Asia/Jakarta');
+  const todayWib = wibMetrics.dailyTrends[wibMetrics.dailyTrends.length - 1];
+  assert.equal(todayWib.dateKey, '2026-11-13');
+  assert.equal(todayWib.created, 2);
+  assert.equal(todayWib.open, 1);
+  assert.equal(todayWib.inProgress, 1);
+
+  const utcMetrics = computeTrendMetrics(sample, 3, fakeNow, 'UTC');
+  const todayUtc = utcMetrics.dailyTrends[utcMetrics.dailyTrends.length - 1];
+  const yesterdayUtc = utcMetrics.dailyTrends[utcMetrics.dailyTrends.length - 2];
+  assert.equal(todayUtc.dateKey, '2026-11-13');
+  assert.equal(todayUtc.created, 0);
+  assert.equal(yesterdayUtc.dateKey, '2026-11-12');
+  assert.equal(yesterdayUtc.created, 2);
+});
+
+test('isSafePublicWebhookUrl blocks SSRF private/loopback/metadata hosts while permitting public HTTPS', () => {
+  assert.equal(isSafePublicWebhookUrl('https://hooks.example.com/ingest'), 'https://hooks.example.com/ingest');
+  assert.equal(isSafePublicWebhookUrl('http://localhost:8080/hook'), undefined);
+  assert.equal(isSafePublicWebhookUrl('http://127.0.0.1:8090/api'), undefined);
+  assert.equal(isSafePublicWebhookUrl('http://169.254.169.254/latest/meta-data'), undefined);
+  assert.equal(isSafePublicWebhookUrl('http://192.168.1.25/hook'), undefined);
+  assert.equal(isSafePublicWebhookUrl('http://10.0.0.5/hook'), undefined);
+  assert.equal(isSafePublicWebhookUrl('http://172.16.0.10/hook'), undefined);
+  assert.equal(isSafePublicWebhookUrl('http://redis/hook'), undefined);
+});
+
+test('computeElapsedBusinessMs and computeTicketSla respect configured business hours and timezone', () => {
+  // Friday 2026-12-11 16:30 WIB (09:30Z) to Monday 2026-12-14 10:30 WIB (03:30Z)
+  // Working 09:00-17:00 Mon-Fri WIB => 0.5h Fri + 1.5h Mon = 2h elapsed
+  const friAfternoon = Date.parse('2026-12-11T09:30:00.000Z');
+  const monMorning = Date.parse('2026-12-14T03:30:00.000Z');
+  const policy = {
+    hours: { high: 4 },
+    businessHoursOnly: true,
+    workStartHour: 9,
+    workEndHour: 17,
+    workDays: [1, 2, 3, 4, 5],
+    timeZone: 'Asia/Jakarta',
+  };
+
+  const elapsed = computeElapsedBusinessMs(friAfternoon, monMorning, policy);
+  assert.equal(elapsed, 2 * 3_600_000);
+
+  const ticketHigh = t('T-BIZ', 'open', 'high', new Date(friAfternoon).toISOString());
+  const sla = computeTicketSla(ticketHigh, monMorning, policy);
+  assert.equal(sla.status, 'on_track');
+  assert.equal(sla.remainingMs, 2 * 3_600_000);
 });

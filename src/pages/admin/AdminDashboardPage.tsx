@@ -20,7 +20,6 @@ import {
   countByApp,
   downloadTicketsCsv,
   formatDuration,
-  timeAgo,
 } from '../../services/crmLogic';
 import type { TicketCategory, TicketPriority } from '../../types/crm';
 import { AppBadge } from '../../components/common/AppBadge';
@@ -36,7 +35,7 @@ import { AppSpikeDetectorWidget } from '../../components/widgets/AppSpikeDetecto
 type TimeRange = '7d' | '14d' | '30d' | 'all';
 
 export function AdminDashboardPage() {
-  const { data, t, categoryLabel, statusLabel, priorityLabel } = useCrm();
+  const { data, t, categoryLabel, statusLabel, priorityLabel, formatRelTime } = useCrm();
   const navigate = useNavigate();
 
   // Interactive Filter States
@@ -384,7 +383,7 @@ export function AdminDashboardPage() {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
-                  <span className="text-xs text-ink-muted tabular-nums">{timeAgo(ticket.createdAt)}</span>
+                  <span className="text-xs text-ink-muted tabular-nums">{formatRelTime(ticket.createdAt)}</span>
                   <span className="rounded-lg border border-line bg-subtle px-2.5 py-1 text-xs font-medium text-ink shadow-xs hover:border-line-strong hover:bg-panel transition-all active:scale-95">
                     {t('dash.viewTickets')} →
                   </span>

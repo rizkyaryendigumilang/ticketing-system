@@ -2,8 +2,8 @@
 import { buildSeed, SEED_APPS, VPS_ORIGIN } from '../config/seedData.ts';
 import { CANNED_RESPONSES } from '../config/vpsAppsConfig.ts';
 import type { AdminMetaCollectionName, CollectionName } from '../config/pbSchema.ts';
-import { saveAttachment, loadAttachment } from './attachmentStore.ts';
-import type { AppSource, CannedResponse, CrmUser, Ticket, TicketMessage } from '../types/crm';
+import { saveAttachment, loadAttachment, deleteAttachment, saveSnapshot, loadSnapshot } from './attachmentStore.ts';
+import type { AppSource, CannedResponse, CrmUser, Ticket, TicketMessage, TicketPriority } from '../types/crm';
 
 export interface SystemSettings {
   handoffSecret: string;
@@ -17,6 +17,13 @@ export interface SystemSettings {
   desktopNotificationSound: boolean;
   outboundWebhookEnabled: boolean;
   outboundWebhookUrl: string;
+  outboundWebhookSecret?: string;
+  emailNotificationsEnabled?: boolean;
+  slaHours?: Partial<Record<TicketPriority, number>>;
+  slaBusinessHoursOnly?: boolean;
+  slaWorkStartHour?: number;
+  slaWorkEndHour?: number;
+  slaWorkDays?: number[];
   autoCloseDays: number;
   autoCloseEnabled: boolean;
   autoEscalateSla?: boolean;
@@ -31,8 +38,15 @@ export interface SystemSettings {
   maintenanceNoticeAppId?: string;
 }
 
+export const DEFAULT_SLA_HOURS: Record<TicketPriority, number> = {
+  urgent: 2,
+  high: 6,
+  medium: 24,
+  low: 48,
+};
+
 export const DEFAULT_SETTINGS: SystemSettings = {
-  handoffSecret: 'vps-helpdesk-secret-key',
+  handoffSecret: '',
   handoffExpiryMinutes: 15,
   allowedOrigins: [VPS_ORIGIN, 'http://localhost:5173'],
   telegramEnabled: false,
@@ -42,6 +56,13 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   desktopNotificationSound: true,
   outboundWebhookEnabled: false,
   outboundWebhookUrl: '',
+  outboundWebhookSecret: '',
+  emailNotificationsEnabled: false,
+  slaHours: { ...DEFAULT_SLA_HOURS },
+  slaBusinessHoursOnly: false,
+  slaWorkStartHour: 9,
+  slaWorkEndHour: 17,
+  slaWorkDays: [1, 2, 3, 4, 5],
   autoCloseDays: 7,
   autoCloseEnabled: true,
   autoEscalateSla: true,
@@ -82,6 +103,11 @@ export type PublicConfig = Pick<
   | 'enforceHandoffSignatures'
   | 'handoffExpiryMinutes'
   | 'allowedOrigins'
+  | 'slaHours'
+  | 'slaBusinessHoursOnly'
+  | 'slaWorkStartHour'
+  | 'slaWorkEndHour'
+  | 'slaWorkDays'
   | 'maintenanceNoticeEnabled'
   | 'maintenanceNoticeTitle'
   | 'maintenanceNoticeMessage'
@@ -93,6 +119,11 @@ export function extractPublicConfig(s: SystemSettings): PublicConfig {
     enforceHandoffSignatures: Boolean(s.enforceHandoffSignatures),
     handoffExpiryMinutes: Number(s.handoffExpiryMinutes) || 15,
     allowedOrigins: Array.isArray(s.allowedOrigins) && s.allowedOrigins.length > 0 ? s.allowedOrigins : [VPS_ORIGIN],
+    slaHours: s.slaHours ?? { ...DEFAULT_SLA_HOURS },
+    slaBusinessHoursOnly: Boolean(s.slaBusinessHoursOnly),
+    slaWorkStartHour: Number(s.slaWorkStartHour ?? 9),
+    slaWorkEndHour: Number(s.slaWorkEndHour ?? 17),
+    slaWorkDays: Array.isArray(s.slaWorkDays) && s.slaWorkDays.length ? s.slaWorkDays : [1, 2, 3, 4, 5],
     maintenanceNoticeEnabled: Boolean(s.maintenanceNoticeEnabled),
     maintenanceNoticeTitle: s.maintenanceNoticeTitle ?? '',
     maintenanceNoticeMessage: s.maintenanceNoticeMessage ?? '',
@@ -164,8 +195,29 @@ function write(key: string, value: unknown) {
           tickets: payload.tickets.map(offloadItemAttachments),
           messages: payload.messages.map(offloadItemAttachments),
         };
-        localStorage.setItem(key, JSON.stringify(lightweightData));
-        return;
+        try {
+          localStorage.setItem(key, JSON.stringify(lightweightData));
+          return;
+        } catch {
+          // If raw text still hits the 5MB quota, trim oldest closed history from persisted copy only
+          const cutoff = Date.now() - 30 * 86_400_000;
+          const keptTickets = lightweightData.tickets.filter(
+            (t) =>
+              (t.status !== 'closed' && t.status !== 'solved') ||
+              Date.parse(t.updatedAt || t.createdAt) >= cutoff ||
+              outbox.some((op) => op.item.id === t.id),
+          );
+          const keptIds = new Set(keptTickets.map((t) => t.id));
+          localStorage.setItem(
+            key,
+            JSON.stringify({
+              ...lightweightData,
+              tickets: keptTickets,
+              messages: lightweightData.messages.filter((m) => keptIds.has(m.ticketId)),
+            }),
+          );
+          return;
+        }
       }
       if (key === OUTBOX_KEY && Array.isArray(value)) {
         const lightweightOutbox = (value as OutboxOp[]).map((op) => ({
@@ -227,6 +279,30 @@ const seed = (): CrmData => ({ apps: SEED_APPS, ...buildSeed() });
 let data = read<CrmData>(DATA_KEY, seed);
 hydrateAttachmentsAsync(data);
 let outbox = read<OutboxOp[]>(OUTBOX_KEY, () => []);
+
+async function hydrateSnapshotAsync() {
+  if (typeof window === 'undefined') return;
+  const snap = await loadSnapshot<CrmData>();
+  if (!snap || !Array.isArray(snap.tickets)) return;
+  if (snap.tickets.length > data.tickets.length || snap.messages.length > data.messages.length) {
+    const ticketById = new Map(snap.tickets.map((t) => [t.id, t]));
+    for (const t of data.tickets) ticketById.set(t.id, t);
+    const msgById = new Map(snap.messages.map((m) => [m.id, m]));
+    for (const m of data.messages) msgById.set(m.id, m);
+    const userById = new Map(snap.users.map((u) => [u.id, u]));
+    for (const u of data.users) userById.set(u.id, u);
+    data = {
+      apps: data.apps.length ? data.apps : snap.apps,
+      users: Array.from(userById.values()),
+      tickets: Array.from(ticketById.values()),
+      messages: Array.from(msgById.values()),
+    };
+    hydrateAttachmentsAsync(data);
+    notify();
+  }
+}
+void hydrateSnapshotAsync();
+
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((fn) => fn());
 
@@ -243,6 +319,9 @@ export function subscribeStore(fn: () => void) {
 function commit(next: CrmData) {
   data = next;
   write(DATA_KEY, data);
+  if (typeof window !== 'undefined') {
+    void saveSnapshot(data);
+  }
   notify();
 }
 
@@ -277,6 +356,13 @@ export function removeLocal(collection: CoreCollection, id: string) {
 export function replaceAll(next: CrmData) {
   const merged = { ...next, apps: next.apps.length ? next.apps : data.apps };
   for (const op of outbox) {
+    if (op.collection === 'apps') {
+      merged.apps =
+        op.action === 'delete'
+          ? merged.apps.filter((a) => a.id !== op.item.id)
+          : [...merged.apps.filter((a) => a.id !== op.item.id), op.item as AppSource];
+      continue;
+    }
     if (!isCoreCollection(op.collection)) continue;
     const key = LIST[op.collection];
     const list = merged[key] as CoreItem[];
@@ -287,6 +373,46 @@ export function replaceAll(next: CrmData) {
   }
   commit(merged);
   hydrateAttachmentsAsync(merged);
+}
+
+/** Merges incremental updated records without wiping existing cached history. */
+export function mergeIncremental(partial: Partial<CrmData>) {
+  const userMap = new Map(data.users.map((u) => [u.id, u]));
+  for (const u of partial.users ?? []) userMap.set(u.id, u);
+  const ticketMap = new Map(data.tickets.map((t) => [t.id, t]));
+  for (const t of partial.tickets ?? []) ticketMap.set(t.id, t);
+  const msgMap = new Map(data.messages.map((m) => [m.id, m]));
+  for (const m of partial.messages ?? []) msgMap.set(m.id, m);
+
+  const merged: CrmData = {
+    apps: partial.apps?.length ? partial.apps : data.apps,
+    users: Array.from(userMap.values()),
+    tickets: Array.from(ticketMap.values()),
+    messages: Array.from(msgMap.values()),
+  };
+  for (const op of outbox) {
+    if (!isCoreCollection(op.collection)) continue;
+    const key = LIST[op.collection];
+    const list = merged[key] as CoreItem[];
+    merged[key] =
+      op.action === 'delete'
+        ? (list.filter((x) => x.id !== op.item.id) as never)
+        : ([...list.filter((x) => x.id !== op.item.id), op.item as unknown as CoreItem] as never);
+  }
+  commit(merged);
+  hydrateAttachmentsAsync(merged);
+}
+
+export function upsertAppLocal(app: AppSource) {
+  const exists = data.apps.some((a) => a.id === app.id);
+  const nextApps = exists ? data.apps.map((a) => (a.id === app.id ? app : a)) : [...data.apps, app];
+  commit({ ...data, apps: nextApps });
+  enqueueAdminSync('apps' as never, app as unknown as Item);
+}
+
+export function removeAppLocal(appId: string) {
+  commit({ ...data, apps: data.apps.filter((a) => a.id !== appId) });
+  enqueueAdminSync('apps' as never, { id: appId }, 'delete');
 }
 
 export function setOutbox(next: OutboxOp[]) {
@@ -358,6 +484,22 @@ export function pruneOldClosedTickets(maxDays = 60): number {
   if (removedIds.size === 0) return 0;
 
   const keptMessages = data.messages.filter((m) => !removedIds.has(m.ticketId));
+  for (const t of data.tickets) {
+    if (!removedIds.has(t.id)) continue;
+    for (const att of t.attachments ?? []) {
+      if (typeof att === 'string' && att.startsWith('attachment:')) {
+        void deleteAttachment(att.slice('attachment:'.length));
+      }
+    }
+  }
+  for (const m of data.messages) {
+    if (!removedIds.has(m.ticketId)) continue;
+    for (const att of m.attachments ?? []) {
+      if (typeof att === 'string' && att.startsWith('attachment:')) {
+        void deleteAttachment(att.slice('attachment:'.length));
+      }
+    }
+  }
   commit({
     ...data,
     tickets: toKeep,
@@ -399,6 +541,11 @@ export function applyRemotePublicConfig(remote: Partial<PublicConfig>) {
     ...(remote.enforceHandoffSignatures !== undefined ? { enforceHandoffSignatures: remote.enforceHandoffSignatures } : {}),
     ...(remote.handoffExpiryMinutes !== undefined ? { handoffExpiryMinutes: remote.handoffExpiryMinutes } : {}),
     ...(remote.allowedOrigins !== undefined ? { allowedOrigins: remote.allowedOrigins } : {}),
+    ...(remote.slaHours !== undefined ? { slaHours: remote.slaHours } : {}),
+    ...(remote.slaBusinessHoursOnly !== undefined ? { slaBusinessHoursOnly: remote.slaBusinessHoursOnly } : {}),
+    ...(remote.slaWorkStartHour !== undefined ? { slaWorkStartHour: remote.slaWorkStartHour } : {}),
+    ...(remote.slaWorkEndHour !== undefined ? { slaWorkEndHour: remote.slaWorkEndHour } : {}),
+    ...(remote.slaWorkDays !== undefined ? { slaWorkDays: remote.slaWorkDays } : {}),
     ...(remote.maintenanceNoticeEnabled !== undefined ? { maintenanceNoticeEnabled: remote.maintenanceNoticeEnabled } : {}),
     ...(remote.maintenanceNoticeTitle !== undefined ? { maintenanceNoticeTitle: remote.maintenanceNoticeTitle } : {}),
     ...(remote.maintenanceNoticeMessage !== undefined ? { maintenanceNoticeMessage: remote.maintenanceNoticeMessage } : {}),
@@ -418,6 +565,7 @@ export function clearAdminSecretsFromSettings() {
     telegramChatId: '',
     outboundWebhookEnabled: false,
     outboundWebhookUrl: '',
+    outboundWebhookSecret: '',
   };
   write(SETTINGS_KEY, settings);
   notify();

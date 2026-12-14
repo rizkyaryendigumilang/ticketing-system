@@ -1,10 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { STATUS_LABEL } from '../../config/vpsAppsConfig';
-import { timeAgo } from '../../services/crmLogic';
 import type { Ticket, TicketStatus } from '../../types/crm';
 import { AppBadge } from '../common/AppBadge';
 import { PriorityBadge } from '../common/PriorityBadge';
+import { useCrm } from '../../context/CrmContext';
 
 const COLUMNS: { status: TicketStatus; accent: string; next?: TicketStatus }[] = [
   { status: 'open', accent: 'border-t-red-600', next: 'in_progress' },
@@ -25,6 +25,7 @@ export function TicketKanbanBoard({
   onStatusChange,
   onTicketClick,
 }: Props) {
+  const { formatRelTime } = useCrm();
   const [dragOverCol, setDragOverCol] = useState<TicketStatus | null>(null);
 
   // Group tickets in a single O(n) pass instead of repeated array filters per column
@@ -116,7 +117,7 @@ export function TicketKanbanBoard({
                     <div className="mt-2.5 flex items-center justify-between gap-2">
                       <AppBadge appId={ticket.appId} />
                       <span className="text-[10px] text-ink-faint tabular-nums">
-                        {timeAgo(ticket.createdAt)}
+                        {formatRelTime(ticket.createdAt)}
                       </span>
                     </div>
 

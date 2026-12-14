@@ -4,7 +4,7 @@ import { useCrm } from '../../../context/CrmContext';
 import { useToast } from '../../../context/ToastContext';
 import { IntegrationTabContent } from '../../../pages/admin/AdminIntegrationPage';
 import { testWebhookRemote } from '../../../services/pbClient';
-import { safeHttpUrl } from '../../../services/crmLogic';
+import { isSafePublicWebhookUrl } from '../../../services/crmLogic';
 
 export function IntegrationsTab() {
   const { settings, updateSettings, t } = useCrm();
@@ -16,27 +16,31 @@ export function IntegrationsTab() {
   const [outboundWebhookUrl, setOutboundWebhookUrl] = useState(
     settings.outboundWebhookUrl,
   );
+  const [outboundWebhookSecret, setOutboundWebhookSecret] = useState(
+    settings.outboundWebhookSecret || '',
+  );
   const [testingWebhook, setTestingWebhook] = useState(false);
 
   const handleSaveWebhook = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanUrl = outboundWebhookUrl.trim();
-    if (outboundWebhookEnabled && !safeHttpUrl(cleanUrl)) {
-      toast.error('URL webhook harus diawali http:// atau https://.');
+    if (outboundWebhookEnabled && !isSafePublicWebhookUrl(cleanUrl)) {
+      toast.error('URL webhook harus berupa domain publik http(s):// yang valid (host privat/localhost ditolak).');
       return;
     }
     updateSettings({
       ...settings,
       outboundWebhookEnabled,
-      outboundWebhookUrl: cleanUrl ? safeHttpUrl(cleanUrl) || '' : '',
+      outboundWebhookUrl: cleanUrl ? isSafePublicWebhookUrl(cleanUrl) || '' : '',
+      outboundWebhookSecret: outboundWebhookSecret.trim(),
     });
     toast.success(t('settings.saved'));
   };
 
   const handleTestWebhook = async () => {
-    const cleanUrl = safeHttpUrl(outboundWebhookUrl.trim());
+    const cleanUrl = isSafePublicWebhookUrl(outboundWebhookUrl.trim());
     if (!cleanUrl) {
-      toast.error('Masukkan URL webhook http(s):// yang valid terlebih dahulu.');
+      toast.error('Masukkan URL webhook domain publik http(s):// yang valid terlebih dahulu.');
       return;
     }
     setTestingWebhook(true);
@@ -63,10 +67,11 @@ export function IntegrationsTab() {
       <div className="rounded-lg border border-line bg-panel p-5 shadow-xs text-xs">
         <div className="flex items-center gap-2 border-b border-line pb-3">
           <TerminalSquare className="h-4 w-4 text-ink" />
-          <h2 className="text-sm font-semibold text-ink">Outbound Webhook</h2>
+          <h2 className="text-sm font-semibold text-ink">Outbound Webhook (Bertanda Tangan HMAC)</h2>
         </div>
         <p className="mt-2 text-ink-muted">
-          Kirimkan payload HTTP POST JSON saat tiket dibuat atau diselesaikan ke endpoint eksternal.
+          Kirimkan payload HTTP POST JSON saat tiket dibuat atau diselesaikan. Server PocketBase menyertakan header{' '}
+          <code className="font-mono text-ink">X-Helpdesk-Signature: sha256=...</code> dan percobaan ulang otomatis.
         </p>
 
         <form onSubmit={handleSaveWebhook} className="mt-4 space-y-3 max-w-lg">
@@ -81,7 +86,7 @@ export function IntegrationsTab() {
           </label>
 
           <div>
-            <label className="block font-medium text-ink">Target Webhook URL</label>
+            <label className="block font-medium text-ink">Target Webhook URL (Publik)</label>
             <input
               type="url"
               value={outboundWebhookUrl}
@@ -89,6 +94,21 @@ export function IntegrationsTab() {
               placeholder="https://api.domain.com/webhooks/helpdesk"
               className="mt-1 w-full rounded border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
             />
+          </div>
+
+          <div>
+            <label className="block font-medium text-ink">Webhook Signing Secret (Opsional)</label>
+            <input
+              type="password"
+              autoComplete="off"
+              value={outboundWebhookSecret}
+              onChange={(e) => setOutboundWebhookSecret(e.target.value)}
+              placeholder="Kosongkan untuk memakai HMAC Secret default"
+              className="mt-1 w-full rounded border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+            />
+            <p className="mt-1 text-[11px] text-ink-muted">
+              Dipakai server untuk menandatangani payload (<code className="font-mono">HMAC-SHA256(&quot;ts.body&quot;)</code>). Host privat/localhost diblokir demi mencegah SSRF.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

@@ -77,7 +77,7 @@ export function SupportTab() {
       {/* Sub Content */}
       <div className="space-y-4">
         {activeSubTab === 'faq' && <FaqAccordion />}
-        {activeSubTab === 'kb' && <KnowledgeBaseList />}
+        {activeSubTab === 'kb' && <KnowledgeBaseList editable />}
         {activeSubTab === 'contact' && <ContactEscalationCard />}
         {activeSubTab === 'feedback' && <SystemFeedbackForm />}
       </div>

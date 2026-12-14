@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Download, Check, Sparkles } from 'lucide-react';
+import { Download, RefreshCw } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -10,6 +10,7 @@ export function PwaInstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [updateReady, setUpdateReady] = useState(false);
 
   useEffect(() => {
     // Check if already in standalone mode
@@ -31,12 +32,16 @@ export function PwaInstallPrompt() {
       setDeferredPrompt(null);
     };
 
+    const onUpdateReady = () => setUpdateReady(true);
+
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener('pwa-update-available', onUpdateReady);
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
       window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('pwa-update-available', onUpdateReady);
     };
   }, []);
 
@@ -49,6 +54,25 @@ export function PwaInstallPrompt() {
     }
     setDeferredPrompt(null);
   };
+
+  if (updateReady) {
+    return (
+      <div className="mb-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs">
+        <p className="font-semibold text-emerald-300">Pembaruan Aplikasi Tersedia</p>
+        <p className="mt-0.5 text-[11px] text-neutral-300 leading-normal">
+          Versi terbaru siap dimuat agar skema &amp; fitur tetap sinkron.
+        </p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 text-xs font-semibold text-white transition-all"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Muat Ulang Sekarang
+        </button>
+      </div>
+    );
+  }
 
   if (isInstalled || dismissed || !deferredPrompt) {
     return null;

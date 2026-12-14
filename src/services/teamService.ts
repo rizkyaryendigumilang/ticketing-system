@@ -1,4 +1,4 @@
-import type { TeamMember, PermissionDefinition, InvitationInput, UserRole } from '../types/team';
+import type { TeamMember, InvitationInput, UserRole } from '../types/team';
 import { logAuditEvent } from './auditLogService.ts';
 import { enqueueAdminSync, getOutbox, type Item } from './storageService.ts';
 
@@ -40,58 +40,6 @@ const INITIAL_TEAM: TeamMember[] = [
     assignedApps: ['wedding', 'life-planner', 'kept'],
     status: 'active',
     lastActiveAt: new Date(Date.now() - 14 * 3600 * 1000).toISOString(),
-  },
-];
-
-export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
-  {
-    key: 'tickets.view_all',
-    category: 'Tiket & Antrean',
-    label: 'Akses Seluruh Tiket Ekosistem',
-    description: 'Dapat melihat antrean tiket dari seluruh 7 aplikasi VPS tanpa batasan divisi.',
-    allowedRoles: ['superadmin', 'supervisor'],
-  },
-  {
-    key: 'tickets.reply',
-    category: 'Tiket & Antrean',
-    label: 'Balas Tiket Pelapor',
-    description: 'Dapat mengirim tanggapan dan draf solusi ke pelapor.',
-    allowedRoles: ['superadmin', 'supervisor', 'agent'],
-  },
-  {
-    key: 'tickets.internal_note',
-    category: 'Tiket & Antrean',
-    label: 'Tulis Catatan Internal',
-    description: 'Dapat membuat catatan teknis rahasia yang tidak tampak oleh pelapor.',
-    allowedRoles: ['superadmin', 'supervisor', 'agent'],
-  },
-  {
-    key: 'tickets.solve',
-    category: 'Tiket & Antrean',
-    label: 'Selesaikan & Tutup Tiket',
-    description: 'Dapat mengubah status tiket menjadi Selesai atau Ditutup.',
-    allowedRoles: ['superadmin', 'supervisor', 'agent'],
-  },
-  {
-    key: 'team.invite',
-    category: 'Tim & Otoritas',
-    label: 'Undang Anggota Tim Baru',
-    description: 'Dapat mengirim undangan email ke operator helpdesk baru.',
-    allowedRoles: ['superadmin', 'supervisor'],
-  },
-  {
-    key: 'settings.manage',
-    category: 'Konfigurasi & Keamanan',
-    label: 'Kelola Pengaturan & Kunci HMAC',
-    description: 'Dapat mengubah pengaturan sistem, bot Telegram, dan secret key handoff.',
-    allowedRoles: ['superadmin'],
-  },
-  {
-    key: 'data.export',
-    category: 'Konfigurasi & Keamanan',
-    label: 'Ekspor Data CRM & Snapshot',
-    description: 'Dapat mengunduh snapshot JSON database dan ekspor laporan CSV.',
-    allowedRoles: ['superadmin'],
   },
 ];
 
@@ -138,14 +86,17 @@ export function getTeamMembers(): TeamMember[] {
   return teamCache;
 }
 
-export function addTeamMember(input: InvitationInput): TeamMember {
+export function addTeamMember(
+  input: InvitationInput,
+  actor?: { id: string; name: string; role?: string },
+): TeamMember {
   const newMember: TeamMember = {
     id: `team-${Date.now()}`,
     name: input.name.trim(),
     email: input.email.trim().toLowerCase(),
     role: input.role,
     assignedApps: input.assignedApps.length ? input.assignedApps : ['all'],
-    status: 'invited',
+    status: 'active',
     lastActiveAt: new Date().toISOString(),
   };
 
@@ -153,18 +104,22 @@ export function addTeamMember(input: InvitationInput): TeamMember {
   writeTeam(teamCache);
   enqueueAdminSync('team_members', newMember as unknown as Item);
   logAuditEvent({
-    actorId: 'superadmin',
-    actorName: 'Superadmin',
-    actorRole: 'superadmin',
+    actorId: actor?.id ?? 'superadmin',
+    actorName: actor?.name ?? 'Superadmin',
+    actorRole: actor?.role ?? 'superadmin',
     action: 'team_invite',
     target: newMember.email,
-    details: `Mengundang anggota tim baru ${newMember.name} (${newMember.email}) dengan peran ${newMember.role}.`,
+    details: `Menambahkan petugas ${newMember.name} (${newMember.email}) dengan peran ${newMember.role}.`,
   });
   notify();
   return newMember;
 }
 
-export function updateMemberRole(id: string, role: UserRole): void {
+export function updateMemberRole(
+  id: string,
+  role: UserRole,
+  actor?: { id: string; name: string; role?: string },
+): void {
   const member = teamCache.find((m) => m.id === id);
   const updated = member ? { ...member, role } : null;
   teamCache = teamCache.map((m) => (m.id === id ? { ...m, role } : m));
@@ -172,12 +127,35 @@ export function updateMemberRole(id: string, role: UserRole): void {
   if (updated) {
     enqueueAdminSync('team_members', updated as unknown as Item, 'upsert', { role });
     logAuditEvent({
-      actorId: 'superadmin',
-      actorName: 'Superadmin',
-      actorRole: 'superadmin',
+      actorId: actor?.id ?? 'superadmin',
+      actorName: actor?.name ?? 'Superadmin',
+      actorRole: actor?.role ?? 'superadmin',
       action: 'team_role_change',
       target: updated.name,
       details: `Mengubah peran ${updated.name} (${updated.email}) menjadi ${role}.`,
+    });
+  }
+  notify();
+}
+
+export function updateMemberStatus(
+  id: string,
+  status: 'active' | 'suspended',
+  actor?: { id: string; name: string; role?: string },
+): void {
+  const member = teamCache.find((m) => m.id === id);
+  const updated = member ? { ...member, status } : null;
+  teamCache = teamCache.map((m) => (m.id === id ? { ...m, status } : m));
+  writeTeam(teamCache);
+  if (updated) {
+    enqueueAdminSync('team_members', updated as unknown as Item, 'upsert', { status });
+    logAuditEvent({
+      actorId: actor?.id ?? 'superadmin',
+      actorName: actor?.name ?? 'Superadmin',
+      actorRole: actor?.role ?? 'superadmin',
+      action: 'team_role_change',
+      target: updated.name,
+      details: `Mengubah status akses ${updated.name} (${updated.email}) menjadi ${status}.`,
     });
   }
   notify();

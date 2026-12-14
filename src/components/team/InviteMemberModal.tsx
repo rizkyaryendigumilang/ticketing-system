@@ -12,6 +12,7 @@ interface InviteMemberModalProps {
 export function InviteMemberModal({ open, onClose, onInvite }: InviteMemberModalProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('agent');
   const [selectedApps, setSelectedApps] = useState<string[]>(['all']);
 
@@ -25,9 +26,11 @@ export function InviteMemberModal({ open, onClose, onInvite }: InviteMemberModal
       email,
       role,
       assignedApps: selectedApps,
+      password: password.trim() || undefined,
     });
     setName('');
     setEmail('');
+    setPassword('');
     setRole('agent');
     setSelectedApps(['all']);
     onClose();
@@ -53,7 +56,7 @@ export function InviteMemberModal({ open, onClose, onInvite }: InviteMemberModal
         <div className="flex items-center justify-between border-b border-line pb-3">
           <div className="flex items-center gap-2">
             <UserPlus className="h-4 w-4 text-ink" />
-            <h3 className="text-sm font-bold text-ink">Undang Anggota Helpdesk Baru</h3>
+            <h3 className="text-sm font-bold text-ink">Tambah Petugas (PIC) Baru</h3>
           </div>
           <button
             type="button"
@@ -87,6 +90,21 @@ export function InviteMemberModal({ open, onClose, onInvite }: InviteMemberModal
               placeholder="rian@crm.local"
               className="mt-1 w-full rounded border border-line bg-canvas px-3 py-2 text-ink focus:border-ink focus:outline-none"
             />
+          </div>
+
+          <div>
+            <label className="block font-medium text-ink">Kata Sandi Login Agen (Opsional, minimal 8 karakter)</label>
+            <input
+              type="password"
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Kosongkan jika hanya sebagai direktori PIC"
+              className="mt-1 w-full rounded border border-line bg-canvas px-3 py-2 text-ink focus:border-ink focus:outline-none"
+            />
+            <p className="mt-1 text-[11px] text-ink-muted">
+              Jika diisi saat terhubung ke PocketBase, akun agen dibuat otomatis di koleksi autentikasi <code className="font-mono">agents</code>.
+            </p>
           </div>
 
           <div>
@@ -147,7 +165,7 @@ export function InviteMemberModal({ open, onClose, onInvite }: InviteMemberModal
               type="submit"
               className="rounded bg-ink px-4 py-1.5 font-semibold text-canvas shadow-xs hover:opacity-90 active:scale-95 transition-all"
             >
-              Kirim Undangan
+              Simpan Petugas
             </button>
           </div>
         </form>

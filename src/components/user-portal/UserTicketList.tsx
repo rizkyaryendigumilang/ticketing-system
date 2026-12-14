@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { CheckCircle2, ChevronRight, FileSpreadsheet, Plus, Search, X } from 'lucide-react';
 import { CATEGORY_LABEL } from '../../config/vpsAppsConfig';
-import { timeAgo } from '../../services/crmLogic';
 import type { Ticket } from '../../types/crm';
 import { PriorityBadge } from '../common/PriorityBadge';
 import { StatusBadge } from '../common/StatusBadge';
@@ -24,7 +23,7 @@ export function UserTicketList({
   onCreateNew,
 }: Props) {
   const toast = useToast();
-  const { t, categoryLabel, requester } = useCrm();
+  const { t, categoryLabel, requester, formatRelTime } = useCrm();
   const [filter, setFilter] = useState<'all' | 'active' | 'solved'>('all');
   const [search, setSearch] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -277,7 +276,7 @@ export function UserTicketList({
 
               <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end sm:flex-col sm:items-end gap-2 text-right pt-2 sm:pt-0 border-t sm:border-t-0 border-line/40 shrink-0">
                 <span className="text-[11px] sm:text-xs text-ink-muted tabular-nums">
-                  {timeAgo(ticket.createdAt)}
+                  {formatRelTime(ticket.createdAt)}
                 </span>
                 <span className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-subtle px-2.5 py-1 text-xs font-medium text-ink shadow-xs hover:border-line-strong hover:bg-panel transition-all active:scale-95">
                   Buka Detail

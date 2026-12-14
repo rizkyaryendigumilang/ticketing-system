@@ -8,7 +8,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "pb:init": "node scripts/init-pocketbase.mjs",
-    "test": "node --test src/config/pbSchema.test.ts src/services/crmLogic.test.ts src/services/ticketCrmService.test.ts src/i18n/translations.test.ts src/services/notificationService.test.ts src/services/backupSyncService.test.ts src/services/sanitizer.test.ts src/services/auditLogService.test.ts src/services/deflectionService.test.ts src/services/slaEscalationService.test.ts src/services/apiKeyService.test.ts src/services/storageService.test.ts"
+    "test": "node --test src/config/pbSchema.test.ts src/services/crmLogic.test.ts src/services/ticketCrmService.test.ts src/i18n/translations.test.ts src/services/notificationService.test.ts src/services/backupSyncService.test.ts src/services/sanitizer.test.ts src/services/auditLogService.test.ts src/services/deflectionService.test.ts src/services/slaEscalationService.test.ts src/services/apiKeyService.test.ts src/services/storageService.test.ts src/services/pbClient.test.ts src/services/authHandoffService.test.ts src/services/kbService.test.ts src/services/presenceService.test.ts pb_hooks/main.pb.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.460.0",

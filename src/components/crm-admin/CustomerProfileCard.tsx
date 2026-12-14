@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Copy, Database, ExternalLink, Globe, KeyRound, Shield, User } from 'lucide-react';
-import { timeAgo } from '../../services/crmLogic';
 import type { AppSource, CrmUser, Ticket } from '../../types/crm';
 import { StatusBadge } from '../common/StatusBadge';
 import { useToast } from '../../context/ToastContext';
+import { useCrm } from '../../context/CrmContext';
 
 interface Props {
   user: CrmUser | null;
@@ -20,6 +20,7 @@ export function CustomerProfileCard({
   ticketHistory,
 }: Props) {
   const toast = useToast();
+  const { formatRelTime } = useCrm();
   const [copiedKey, setCopiedKey] = useState(false);
 
   const compositeKey =
@@ -198,7 +199,7 @@ export function CustomerProfileCard({
                   {t.subject}
                 </p>
                 <p className="mt-0.5 font-mono text-[10px] text-ink-faint">
-                  {timeAgo(t.createdAt)}
+                  {formatRelTime(t.createdAt)}
                 </p>
               </Link>
             ))}

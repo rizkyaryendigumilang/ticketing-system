@@ -73,6 +73,24 @@ export interface CannedResponse {
   category?: string;
 }
 
+export interface KbArticle {
+  id: string;
+  appId: string;
+  title: string;
+  summary: string;
+  steps: string[];
+  updatedAt?: string;
+}
+
+export interface TicketPresenceRecord {
+  id: string;
+  ticketId: string;
+  actorId: string;
+  actorName: string;
+  isTyping: boolean;
+  lastPingAt: string;
+}
+
 export interface HandoffParams {
   app: string;
   uid: string;

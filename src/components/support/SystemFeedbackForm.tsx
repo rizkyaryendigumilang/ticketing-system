@@ -1,54 +1,91 @@
 import React, { useState } from 'react';
 import { MessageSquarePlus, Star, Send } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { useCrm } from '../../context/CrmContext';
+import { createTicket } from '../../services/ticketCrmService';
+import { compositeKeyOf, userIdFor } from '../../services/crmLogic';
+import { saveRecord } from '../../services/pbClient';
+import { VPS_APPS } from '../../config/vpsAppsConfig';
+import type { CrmUser } from '../../types/crm';
 
 export function SystemFeedbackForm() {
   const toast = useToast();
+  const { data, requester, admin } = useCrm();
   const [rating, setRating] = useState(5);
   const [category, setCategory] = useState<'ui' | 'speed' | 'feature' | 'bug'>('feature');
   const [feedback, setFeedback] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+  const [submittedTicketNum, setSubmittedTicketNum] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!feedback.trim()) return;
+    const cleanText = feedback.trim();
+    if (!cleanText) return;
 
-    try {
-      const existing = JSON.parse(localStorage.getItem('vps-crm:system_feedback') || '[]');
-      existing.push({
-        id: `fb-${Date.now()}`,
-        rating,
-        category,
-        feedback: feedback.trim(),
-        createdAt: new Date().toISOString(),
-      });
-      localStorage.setItem('vps-crm:system_feedback', JSON.stringify(existing));
-    } catch {
-      // fallback
+    const appId = requester?.appId || VPS_APPS[0].id;
+    const uid = requester?.externalUid || admin?.email || 'internal-feedback';
+    const ck = compositeKeyOf(appId, uid);
+    let author: CrmUser | undefined =
+      requester ?? data.users.find((u) => u.compositeKey === ck);
+
+    if (!author) {
+      const nowIso = new Date().toISOString();
+      author = {
+        id: userIdFor(ck),
+        compositeKey: ck,
+        appId,
+        externalUid: uid,
+        name: admin?.name || 'Operator Helpdesk',
+        appRole: admin ? 'Superadmin' : 'Feedback',
+        systemRole: 'requester',
+        createdAt: nowIso,
+        lastActiveAt: nowIso,
+      };
+      saveRecord('crm_users', author);
     }
 
-    setSubmitted(true);
-    toast.success('Terima kasih! Masukan Anda berhasil dikirim ke pengembang.');
+    const catMap = {
+      ui: 'feature_question',
+      speed: 'bug_error',
+      feature: 'feature_question',
+      bug: 'bug_error',
+    } as const;
+    const labelMap = {
+      ui: 'Tampilan & UI/UX',
+      speed: 'Kecepatan & Kinerja',
+      feature: 'Usulan Fitur Baru',
+      bug: 'Laporan Bug Sistem',
+    } as const;
+
+    const created = createTicket(author, {
+      subject: `[Feedback ${rating}/5 · ${labelMap[category]}] ${cleanText.slice(0, 72)}`,
+      description: `Rating Pengalaman: ${rating}/5\nKategori: ${labelMap[category]}\n\nRincian:\n${cleanText}`,
+      category: catMap[category],
+      priority: category === 'bug' ? 'high' : 'low',
+      attachments: [],
+    });
+
+    setSubmittedTicketNum(created.ticketNumber);
+    toast.success(`Masukan tercatat sebagai tiket #${created.ticketNumber} di antrean Helpdesk.`);
   };
 
   return (
     <div className="rounded-lg border border-line bg-panel p-5 shadow-xs">
       <div className="flex items-center gap-2 border-b border-line pb-3">
         <MessageSquarePlus className="h-4 w-4 text-ink" />
-        <h3 className="text-sm font-semibold text-ink">Kirim Umpan Balik & Saran Pengembangan</h3>
+        <h3 className="text-sm font-semibold text-ink">Kirim Umpan Balik &amp; Saran Pengembangan</h3>
       </div>
       <p className="mt-2 text-xs text-ink-muted">
-        Bantu kami meningkatkan kegunaan sistem Helpdesk CRM ini untuk seluruh operator dan pengguna 7 aplikasi VPS.
+        Masukan akan otomatis dicatat ke antrean tiket Helpdesk &amp; disinkronkan ke PocketBase agar dapat ditindaklanjuti.
       </p>
 
-      {submitted ? (
+      {submittedTicketNum ? (
         <div className="mt-4 rounded border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 p-4 text-xs text-emerald-800 dark:text-emerald-200 space-y-1">
-          <p className="font-bold">Masukan Berhasil Diterima!</p>
-          <p>Terima kasih telah berkontribusi menyempurnakan Helpdesk CRM.</p>
+          <p className="font-bold">Masukan Tercatat sebagai Tiket #{submittedTicketNum}</p>
+          <p>Terima kasih, masukan Anda tersimpan pada antrean tiket dan tersinkronisasi.</p>
           <button
             type="button"
             onClick={() => {
-              setSubmitted(false);
+              setSubmittedTicketNum(null);
               setFeedback('');
             }}
             className="mt-2 underline font-semibold cursor-pointer"
@@ -85,12 +122,12 @@ export function SystemFeedbackForm() {
             <label className="block font-medium text-ink mb-1">Kategori Masukan</label>
             <select
               value={category}
-              onChange={(e) => setCategory(e.target.value as any)}
+              onChange={(e) => setCategory(e.target.value as 'ui' | 'speed' | 'feature' | 'bug')}
               className="w-full rounded border border-line bg-canvas px-3 py-2 text-ink focus:border-ink focus:outline-none"
             >
               <option value="feature">Usulan Fitur Baru</option>
-              <option value="ui">Tampilan & Kenyamanan Penggunaan (UI/UX)</option>
-              <option value="speed">Kecepatan & Kinerja Sistem</option>
+              <option value="ui">Tampilan &amp; Kenyamanan Penggunaan (UI/UX)</option>
+              <option value="speed">Kecepatan &amp; Kinerja Sistem</option>
               <option value="bug">Laporan Masalah / Bug</option>
             </select>
           </div>

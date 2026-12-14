@@ -16,6 +16,7 @@ import { KB_ARTICLES } from '../../config/knowledgeBaseData';
 import { useToast } from '../../context/ToastContext';
 import { createTicket } from '../../services/ticketCrmService';
 import { userIdFor } from '../../services/crmLogic';
+import { saveRecord } from '../../services/pbClient';
 import type { CrmUser, TicketCategory } from '../../types/crm';
 
 interface Props {
@@ -63,7 +64,8 @@ export function FloatingHelpdeskWidget({
     setSubmitting(true);
     try {
       const compositeKey = `${appId}:${externalUid}`;
-      const user: CrmUser = {
+      const existingUser = data.users.find((u) => u.compositeKey === compositeKey);
+      const user: CrmUser = existingUser ?? {
         id: userIdFor(compositeKey),
         compositeKey,
         appId,
@@ -74,6 +76,9 @@ export function FloatingHelpdeskWidget({
         createdAt: new Date().toISOString(),
         lastActiveAt: new Date().toISOString(),
       };
+      if (!existingUser) {
+        saveRecord('crm_users', user);
+      }
 
       const ticket = createTicket(user, {
         subject: subject.trim(),
